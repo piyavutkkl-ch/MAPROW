@@ -290,7 +290,6 @@
         }
       ],
       switcherDensity: 2,
-      framedMode: false,
       wallpaper: createDefaultWallpaper(),
       weatherCity: 'bangkok',
       todos: [
@@ -331,7 +330,6 @@
         activeNoteId: parsed.activeNoteId || defaults.activeNoteId,
         eventsFeed: Array.isArray(parsed.eventsFeed) ? parsed.eventsFeed : defaults.eventsFeed,
         switcherDensity: parsed.switcherDensity === 3 ? 3 : 2,
-        framedMode: Boolean(parsed.framedMode),
         wallpaper: sanitizeWallpaper(parsed.wallpaper),
         weatherCity: typeof parsed.weatherCity === 'string' ? parsed.weatherCity : defaults.weatherCity,
         todos: Array.isArray(parsed.todos) ? parsed.todos : defaults.todos
@@ -348,6 +346,8 @@
   let searchQuery = '';
   let openAppIds = []; // In-OS mounted app IDs
   let currentWindowAppId = null;
+  let justMinimizedViaPill = false;
+  let isWindowMorphing = false;
   let pendingIconDrag = null;
   let activeIconDrag = null;
   let lastSwapAt = 0;
@@ -362,32 +362,12 @@
      ======================================================================== */
   const el = {
     osStage: document.getElementById('os-stage'),
-    floatingFrameToggle: document.getElementById('floating-frame-toggle'),
-    floatingFrameLabel: document.getElementById('floating-frame-label'),
     meegoShell: document.getElementById('meego-shell'),
     meegoWallpaper: document.getElementById('meego-wallpaper'),
     meegoWallpaperLayer: document.getElementById('meego-wallpaper-layer'),
     meegoWallpaperVeil: document.getElementById('meego-wallpaper-veil'),
     statusBar: document.getElementById('status-bar'),
-    statusTime: document.getElementById('status-time'),
-    statusSignal: document.getElementById('status-signal'),
     paneDots: document.getElementById('pane-dots'),
-    paneActiveLabel: document.getElementById('pane-active-label'),
-    statusBattery: document.getElementById('status-battery'),
-    batteryFill: document.getElementById('battery-fill'),
-    batteryText: document.getElementById('battery-text'),
-    statusMenuBtn: document.getElementById('status-menu-btn'),
-    statusMenuBackdrop: document.getElementById('status-menu-backdrop'),
-    statusMenu: document.getElementById('status-menu'),
-    menuDate: document.getElementById('menu-date'),
-    menuNetworkStatus: document.getElementById('menu-network-status'),
-    menuPinBtn: document.getElementById('menu-pin-btn'),
-    menuEditBtn: document.getElementById('menu-edit-btn'),
-    menuWallpaperBtn: document.getElementById('menu-wallpaper-btn'),
-    menuWallpaperSubtitle: document.getElementById('menu-wallpaper-subtitle'),
-    menuFrameToggle: document.getElementById('menu-frame-toggle'),
-    menuFrameSubtitle: document.getElementById('menu-frame-subtitle'),
-    menuResetBtn: document.getElementById('menu-reset-btn'),
 
     carouselViewport: document.getElementById('carousel-viewport'),
     carouselTrack: document.getElementById('carousel-track'),
@@ -420,6 +400,7 @@
     appSearchClear: document.getElementById('app-search-clear'),
     categoryBar: document.getElementById('category-bar'),
     editModeBanner: document.getElementById('edit-mode-banner'),
+    resetAppsBtn: document.getElementById('reset-apps-btn'),
     appGrid: document.getElementById('app-grid'),
 
     openAppsCount: document.getElementById('open-apps-count'),
@@ -620,7 +601,7 @@
   }
 
   /* ========================================================================
-     StatusBar & Frame Mode Controller
+     Clock & Minimalist 3-Dot Morph Controller
      ======================================================================== */
   function updateClockAndDates() {
     const now = new Date();
@@ -628,7 +609,6 @@
     const mm = String(now.getMinutes()).padStart(2, '0');
     const timeStr = `${hh}:${mm}`;
 
-    el.statusTime.textContent = timeStr;
     el.eventsClock.textContent = timeStr;
 
     try {
@@ -639,64 +619,9 @@
         year: 'numeric'
       }).format(now);
       el.eventsDate.textContent = thaiDate;
-      el.menuDate.textContent = thaiDate;
     } catch (_err) {
       el.eventsDate.textContent = now.toDateString();
-      el.menuDate.textContent = now.toDateString();
     }
-  }
-
-  function updateNetworkIndicator() {
-    const online = navigator.onLine !== false;
-    el.statusSignal.classList.toggle('is-offline', !online);
-    const label = el.statusSignal.querySelector('.signal-label');
-    if (label) label.textContent = online ? 'Wi-Fi' : 'Offline';
-    el.menuNetworkStatus.textContent = online ? 'ออนไลน์' : 'ออฟไลน์';
-    el.menuNetworkStatus.classList.toggle('is-online', online);
-    el.menuNetworkStatus.classList.toggle('is-offline', !online);
-  }
-
-  function initBattery() {
-    try {
-      if (typeof navigator.getBattery === 'function') {
-        navigator.getBattery().then((battery) => {
-          const syncBattery = () => {
-            const pct = Math.max(5, Math.min(100, Math.round((battery.level || 0.96) * 100)));
-            el.batteryText.textContent = `${pct}%`;
-            el.batteryFill.style.width = `${pct}%`;
-            el.batteryFill.style.background = battery.charging
-              ? '#2ec27e'
-              : pct <= 20
-                ? '#e25353'
-                : '#f3f6fa';
-          };
-          syncBattery();
-          battery.addEventListener('levelchange', syncBattery);
-          battery.addEventListener('chargingchange', syncBattery);
-        }).catch(() => {});
-      }
-    } catch (_err) {
-      // Graceful fallback keeps default 96%
-    }
-  }
-
-  function applyFrameMode() {
-    const framed = Boolean(state.framedMode);
-    el.meegoShell.classList.toggle('is-framed', framed);
-    el.floatingFrameLabel.textContent = framed ? 'ขยายเต็มจอ' : 'โหมด Nokia N9';
-    el.menuFrameSubtitle.textContent = framed ? 'กำลังใช้: กรอบ Nokia N9' : 'กำลังใช้: เต็มจอ';
-  }
-
-  function toggleFrameMode() {
-    state.framedMode = !state.framedMode;
-    saveState();
-    applyFrameMode();
-  }
-
-  function setStatusMenuOpen(open) {
-    el.statusMenu.hidden = !open;
-    el.statusMenuBackdrop.hidden = !open;
-    el.statusMenuBtn.setAttribute('aria-expanded', String(open));
   }
 
   /* ========================================================================
@@ -705,8 +630,16 @@
   function setActivePane(index, immediate) {
     const clamped = Math.max(0, Math.min(2, index));
     activePane = clamped;
+    if (clamped !== 2) {
+      justMinimizedViaPill = false;
+    }
     el.meegoShell.setAttribute('data-active-pane', String(clamped));
-    el.paneActiveLabel.textContent = PANE_NAMES[clamped];
+
+    [el.paneEvents, el.paneApps, el.paneSwitcher].forEach((paneEl, idx) => {
+      if (paneEl) {
+        paneEl.classList.toggle('is-pane-active', idx === clamped);
+      }
+    });
 
     const dotBtns = el.paneDots.querySelectorAll('.pane-dot-btn');
     dotBtns.forEach((btn) => {
@@ -734,7 +667,7 @@
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       if (e.target.closest('input, textarea, select')) return;
       if (activeIconDrag || pendingIconDrag) return;
-      if (!el.appWindowLayer.hidden || !el.pinModal.hidden || !el.wallpaperModal.hidden || !el.statusMenu.hidden) return;
+      if (!el.appWindowLayer.hidden || !el.pinModal.hidden || !el.wallpaperModal.hidden) return;
       if (isEditMode && e.target.closest('.app-tile[data-app-id]')) return;
 
       dragSession = {
@@ -800,10 +733,37 @@
     viewport.addEventListener('pointerup', endDrag);
     viewport.addEventListener('pointercancel', endDrag);
 
-    el.paneDots.querySelectorAll('.pane-dot-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        setActivePane(Number(btn.dataset.pane));
-      });
+    el.paneDots.addEventListener('click', (e) => {
+      if (isWindowMorphing) return;
+
+      // 1st click while an app window is open: morph-minimize to Open Apps
+      if (!el.appWindowLayer.hidden) {
+        minimizeActiveWindow();
+        justMinimizedViaPill = true;
+        return;
+      }
+
+      // 2nd click right after minimizing via top pill: smoothly return to Home
+      if (justMinimizedViaPill && activePane === 2) {
+        justMinimizedViaPill = false;
+        setActivePane(1);
+        return;
+      }
+
+      const dotBtn = e.target.closest('.pane-dot-btn');
+      if (dotBtn) {
+        const targetPane = Number(dotBtn.dataset.pane);
+        if (targetPane === activePane && activePane !== 1) {
+          setActivePane(1);
+        } else {
+          setActivePane(targetPane);
+        }
+        return;
+      }
+
+      if (activePane !== 1) {
+        setActivePane(1);
+      }
     });
   }
 
@@ -878,7 +838,7 @@
 
       row.addEventListener('click', () => {
         if (app) {
-          launchApp(app);
+          launchApp(app, row);
         } else {
           showToast('ไอคอนนี้ถูกลบออกจากหน้าโฮมแล้ว');
         }
@@ -1268,7 +1228,7 @@
           }
           return;
         }
-        launchApp(app);
+        launchApp(app, tile);
       };
 
       tile.addEventListener('click', handleActivate);
@@ -1325,7 +1285,6 @@
     const wp = state.wallpaper || createDefaultWallpaper();
     const layer = el.meegoWallpaperLayer;
     const veil = el.meegoWallpaperVeil;
-    let activeLabel = 'Harmattan ClearBlack';
 
     if (wp.type === 'upload' && wp.customImage) {
       layer.style.background = 'none';
@@ -1333,7 +1292,6 @@
       layer.style.backgroundSize = 'cover';
       layer.style.backgroundPosition = 'center';
       layer.style.backgroundRepeat = 'no-repeat';
-      activeLabel = 'รูปภาพที่อัปโหลด';
     } else {
       const preset = WALLPAPER_PRESETS.find((p) => p.id === wp.presetId) || WALLPAPER_PRESETS[0];
       layer.style.backgroundImage = '';
@@ -1341,7 +1299,6 @@
       layer.style.backgroundSize = 'cover';
       layer.style.backgroundPosition = 'center';
       layer.style.backgroundRepeat = 'no-repeat';
-      activeLabel = preset.name;
     }
 
     const blurVal = Math.max(0, Math.min(16, Number(wp.blur) || 0));
@@ -1350,7 +1307,6 @@
     layer.style.filter = blurVal > 0 ? `blur(${blurVal}px)` : 'none';
     layer.style.transform = blurVal > 0 ? 'scale(1.04)' : 'scale(1)';
     veil.style.background = `rgba(0, 0, 0, ${dimVal / 100})`;
-    el.menuWallpaperSubtitle.textContent = `กำลังใช้: ${activeLabel}`;
   }
 
   function renderWallpaperPresets() {
@@ -1437,7 +1393,6 @@
   }
 
   function openWallpaperModal() {
-    setStatusMenuOpen(false);
     syncWallpaperModalControls();
     el.wallpaperFileInput.value = '';
     el.wallpaperModalBackdrop.hidden = false;
@@ -1880,7 +1835,194 @@
     return instance;
   }
 
-  function launchApp(app) {
+  let activeWindowAnim = null;
+
+  function cancelActiveWindowAnim() {
+    if (activeWindowAnim) {
+      try {
+        activeWindowAnim.cancel();
+      } catch (_err) {
+        // Ignore cancel errors
+      }
+      activeWindowAnim = null;
+    }
+    isWindowMorphing = false;
+  }
+
+  function animateWindowMorphOpen(originRect) {
+    cancelActiveWindowAnim();
+    const layer = el.appWindowLayer;
+    const prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced || typeof layer.animate !== 'function') return;
+
+    const targetRect = layer.getBoundingClientRect();
+    if (!targetRect.width || !targetRect.height) return;
+
+    let keyframes;
+    if (originRect && originRect.width > 4 && originRect.height > 4) {
+      const ox = originRect.left + originRect.width / 2;
+      const oy = originRect.top + originRect.height / 2;
+      const tx = targetRect.left + targetRect.width / 2;
+      const ty = targetRect.top + targetRect.height / 2;
+      const dx = ox - tx;
+      const dy = oy - ty;
+      const sx = Math.max(0.14, Math.min(0.92, originRect.width / targetRect.width));
+      const sy = Math.max(0.12, Math.min(0.92, originRect.height / targetRect.height));
+
+      keyframes = [
+        {
+          transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`,
+          opacity: 0.35,
+          borderRadius: '28px'
+        },
+        {
+          transform: 'translate3d(0, 0, 0) scale(1.008, 1.008)',
+          opacity: 1,
+          borderRadius: '8px',
+          offset: 0.78
+        },
+        {
+          transform: 'translate3d(0, 0, 0) scale(1, 1)',
+          opacity: 1,
+          borderRadius: '0px'
+        }
+      ];
+    } else {
+      keyframes = [
+        {
+          transform: 'translate3d(0, 22px, 0) scale(0.9)',
+          opacity: 0,
+          borderRadius: '20px'
+        },
+        {
+          transform: 'translate3d(0, 0, 0) scale(1)',
+          opacity: 1,
+          borderRadius: '0px'
+        }
+      ];
+    }
+
+    isWindowMorphing = true;
+    const anim = layer.animate(keyframes, {
+      duration: 340,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'none'
+    });
+    activeWindowAnim = anim;
+
+    const cleanup = () => {
+      if (activeWindowAnim === anim) {
+        activeWindowAnim = null;
+        isWindowMorphing = false;
+      }
+    };
+    if (anim.finished && typeof anim.finished.then === 'function') {
+      anim.finished.then(cleanup, cleanup);
+    } else {
+      setTimeout(cleanup, 360);
+    }
+  }
+
+  function animateWindowMorphClose(targetCard, onFinish) {
+    cancelActiveWindowAnim();
+    const layer = el.appWindowLayer;
+    const prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (prefersReduced || typeof layer.animate !== 'function') {
+      onFinish();
+      return;
+    }
+
+    const fromRect = layer.getBoundingClientRect();
+    const cardRect =
+      targetCard && typeof targetCard.getBoundingClientRect === 'function'
+        ? targetCard.getBoundingClientRect()
+        : null;
+
+    if (!fromRect.width || !fromRect.height) {
+      onFinish();
+      return;
+    }
+
+    let keyframes;
+    if (cardRect && cardRect.width > 4 && cardRect.height > 4) {
+      const fx = fromRect.left + fromRect.width / 2;
+      const fy = fromRect.top + fromRect.height / 2;
+      const cx = cardRect.left + cardRect.width / 2;
+      const cy = cardRect.top + cardRect.height / 2;
+      const dx = cx - fx;
+      const dy = cy - fy;
+      const sx = Math.max(0.14, Math.min(0.92, cardRect.width / fromRect.width));
+      const sy = Math.max(0.12, Math.min(0.92, cardRect.height / fromRect.height));
+
+      keyframes = [
+        {
+          transform: 'translate3d(0, 0, 0) scale(1, 1)',
+          opacity: 1,
+          borderRadius: '0px'
+        },
+        {
+          transform: `translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0) scale(${sx.toFixed(3)}, ${sy.toFixed(3)})`,
+          opacity: 0.14,
+          borderRadius: '20px'
+        }
+      ];
+    } else {
+      keyframes = [
+        {
+          transform: 'translate3d(0, 0, 0) scale(1)',
+          opacity: 1,
+          borderRadius: '0px'
+        },
+        {
+          transform: 'translate3d(0, 26px, 0) scale(0.86)',
+          opacity: 0,
+          borderRadius: '22px'
+        }
+      ];
+    }
+
+    isWindowMorphing = true;
+    const anim = layer.animate(keyframes, {
+      duration: 300,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'forwards'
+    });
+    activeWindowAnim = anim;
+
+    let completed = false;
+    const finalize = () => {
+      if (completed) return;
+      completed = true;
+      if (activeWindowAnim === anim) {
+        activeWindowAnim = null;
+      }
+      isWindowMorphing = false;
+      onFinish();
+      try {
+        anim.cancel();
+      } catch (_err) {
+        // Ignore cancel errors
+      }
+      if (targetCard && targetCard.isConnected) {
+        targetCard.classList.add('is-morph-landing');
+        setTimeout(() => {
+          targetCard.classList.remove('is-morph-landing');
+        }, 380);
+      }
+    };
+
+    if (anim.finished && typeof anim.finished.then === 'function') {
+      anim.finished.then(finalize, finalize);
+    } else {
+      setTimeout(finalize, 320);
+    }
+  }
+
+  function launchApp(app, originEl) {
     if (!app) return;
 
     if (app.kind === 'web' && app.launchMode === 'tab') {
@@ -1897,11 +2039,22 @@
       return;
     }
 
+    // Capture origin coordinates before re-rendering grids
+    let originRect = null;
+    if (originEl && typeof originEl.getBoundingClientRect === 'function') {
+      const candidate = originEl.getBoundingClientRect();
+      if (candidate.width > 4 && candidate.height > 4) {
+        originRect = candidate;
+      }
+    }
+
+    justMinimizedViaPill = false;
+
     // In-OS Window (Built-in or Iframe)
     const instance = mountAppInstance(app);
     if (!openAppIds.includes(app.id)) {
       openAppIds.push(app.id);
-      pushActivity(app, app.kind === 'builtin' ? 'เปิดแอปในเครื่อง' : `เปิดในหน้าต่าง N9 (${extractHost(app.url)})`);
+      pushActivity(app, app.kind === 'builtin' ? 'เปิดแอปในเครื่อง' : `เปิดในหน้าต่าง (${extractHost(app.url)})`);
     }
 
     mountedApps.forEach((inst, id) => {
@@ -1922,17 +2075,30 @@
     el.windowReloadBtn.hidden = !isWeb;
     el.windowExternalBtn.hidden = !isWeb;
 
+    el.meegoShell.classList.add('has-open-window');
     el.appWindowLayer.hidden = false;
+    animateWindowMorphOpen(originRect);
+
     renderAppGrid();
     renderSwitcher();
   }
 
   function minimizeActiveWindow() {
     if (el.appWindowLayer.hidden) return;
-    el.appWindowLayer.hidden = true;
+    const closingAppId = currentWindowAppId;
     currentWindowAppId = null;
-    setActivePane(2); // Switch to Open Apps pane just like N9 swipe!
+
+    el.meegoShell.classList.remove('has-open-window');
+    setActivePane(2, true);
     renderSwitcher();
+
+    const targetCard = closingAppId
+      ? el.switcherGrid.querySelector(`.switcher-card[data-app-id="${closingAppId}"]`)
+      : null;
+
+    animateWindowMorphClose(targetCard, () => {
+      el.appWindowLayer.hidden = true;
+    });
   }
 
   function closeAppWindow(appId) {
@@ -1943,7 +2109,9 @@
     }
     openAppIds = openAppIds.filter((id) => id !== appId);
     if (currentWindowAppId === appId) {
+      cancelActiveWindowAnim();
       el.appWindowLayer.hidden = true;
+      el.meegoShell.classList.remove('has-open-window');
       currentWindowAppId = null;
     }
     renderAppGrid();
@@ -1951,6 +2119,7 @@
   }
 
   function closeAllApps() {
+    cancelActiveWindowAnim();
     [...openAppIds].forEach((id) => {
       const inst = mountedApps.get(id);
       if (inst) {
@@ -1960,7 +2129,9 @@
     });
     openAppIds = [];
     currentWindowAppId = null;
+    justMinimizedViaPill = false;
     el.appWindowLayer.hidden = true;
+    el.meegoShell.classList.remove('has-open-window');
     renderAppGrid();
     renderSwitcher();
     showToast('ปิดแอปที่เปิดอยู่ทั้งหมดแล้ว');
@@ -1972,7 +2143,7 @@
       return note && note.content.trim() ? note.content.trim() : 'สมุดโน้ต Harmattan (ว่าง)';
     }
     if (app.builtinKey === 'clock') {
-      return `เวลาปัจจุบัน ${el.statusTime.textContent} • นาฬิกาจับเวลาพร้อมใช้งาน`;
+      return `เวลาปัจจุบัน ${formatShortTime(Date.now())} • นาฬิกาจับเวลาพร้อมใช้งาน`;
     }
     if (app.builtinKey === 'calc') {
       return 'เครื่องคิดเลข Harmattan พร้อมใช้งาน';
@@ -2005,6 +2176,7 @@
 
       const card = document.createElement('div');
       card.className = 'switcher-card';
+      card.dataset.appId = app.id;
       card.tabIndex = 0;
 
       const closeBtn = document.createElement('button');
@@ -2049,7 +2221,7 @@
 
       const resume = () => {
         if (Date.now() < suppressTileClickUntil) return;
-        launchApp(app);
+        launchApp(app, card);
       };
       card.addEventListener('click', resume);
       card.addEventListener('keydown', (e) => {
@@ -2137,7 +2309,6 @@
   }
 
   function openPinModal(existingApp) {
-    setStatusMenuOpen(false);
     closeWallpaperModal();
     editingAppId = existingApp ? existingApp.id : null;
     nameManuallyEdited = Boolean(existingApp);
@@ -2410,37 +2581,18 @@
   }
 
   function initGlobalBindings() {
-    el.floatingFrameToggle.addEventListener('click', toggleFrameMode);
-
-    el.statusMenuBtn.addEventListener('click', () => {
-      setStatusMenuOpen(el.statusMenu.hidden);
-    });
-    el.statusMenuBackdrop.addEventListener('click', () => setStatusMenuOpen(false));
-
-    el.menuPinBtn.addEventListener('click', () => openPinModal(null));
-    el.menuEditBtn.addEventListener('click', () => {
-      setStatusMenuOpen(false);
-      setActivePane(1);
-      setEditMode(!isEditMode);
-    });
-    el.menuWallpaperBtn.addEventListener('click', openWallpaperModal);
-    el.menuFrameToggle.addEventListener('click', () => {
-      toggleFrameMode();
-      setStatusMenuOpen(false);
-    });
-    el.menuResetBtn.addEventListener('click', () => {
+    el.resetAppsBtn.addEventListener('click', () => {
       closeAllApps();
       const fresh = createDefaultState();
-      fresh.framedMode = state.framedMode;
       fresh.wallpaper = state.wallpaper;
       state = fresh;
       saveState();
       setEditMode(false);
       syncQuickNoteFromState();
+      renderTodos();
       renderEventsFeed();
       renderAppGrid();
       renderSwitcher();
-      setStatusMenuOpen(false);
       showToast('คืนค่าไอคอนเริ่มต้นเรียบร้อย');
     });
 
@@ -2483,8 +2635,6 @@
           closeWallpaperModal();
         } else if (!el.pinModal.hidden) {
           closePinModal();
-        } else if (!el.statusMenu.hidden) {
-          setStatusMenuOpen(false);
         } else if (!el.appWindowLayer.hidden) {
           minimizeActiveWindow();
         } else if (isEditMode) {
@@ -2495,7 +2645,7 @@
 
       const tag = document.activeElement && document.activeElement.tagName;
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-      if (!el.appWindowLayer.hidden || !el.pinModal.hidden || !el.wallpaperModal.hidden || !el.statusMenu.hidden) return;
+      if (!el.appWindowLayer.hidden || !el.pinModal.hidden || !el.wallpaperModal.hidden) return;
 
       if (e.key === 'ArrowLeft' && activePane > 0) {
         setActivePane(activePane - 1);
@@ -2678,14 +2828,9 @@
      Boot MeeGo 1.2 Harmattan Web OS
      ======================================================================== */
   function init() {
-    applyFrameMode();
     applyWallpaper();
     updateClockAndDates();
     setInterval(updateClockAndDates, 15000);
-    updateNetworkIndicator();
-    window.addEventListener('online', updateNetworkIndicator);
-    window.addEventListener('offline', updateNetworkIndicator);
-    initBattery();
 
     initCarouselSwipe();
     initDragAndDropGlobalListeners();

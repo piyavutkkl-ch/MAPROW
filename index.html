@@ -22,25 +22,7 @@
   </svg>
 
   <div id="os-stage" class="os-stage">
-    <!-- Subtle wide-screen helper toggle for Nokia N9 Handset Frame -->
-    <button
-      id="floating-frame-toggle"
-      type="button"
-      class="floating-frame-toggle"
-      aria-label="สลับโหมดกรอบ Nokia N9 หรือเต็มจอ"
-      title="สลับโหมด Nokia N9 Frame / เต็มจอ"
-    >
-      <span class="floating-frame-icon" aria-hidden="true">📱</span>
-      <span id="floating-frame-label">โหมด Nokia N9</span>
-    </button>
-
     <div id="meego-shell" class="meego-root" data-active-pane="1">
-      <!-- N9 Hardware Earpiece & Sensor Strip (visible in N9 Handset Frame mode) -->
-      <div class="n9-bezel-top" aria-hidden="true">
-        <span class="n9-speaker"></span>
-        <span class="n9-sensor"></span>
-      </div>
-
       <div class="n9-screen">
         <!-- Customizable Harmattan Wallpaper Backdrop -->
         <div id="meego-wallpaper" class="meego-wallpaper" aria-hidden="true">
@@ -48,99 +30,20 @@
           <div id="meego-wallpaper-veil" class="meego-wallpaper-veil"></div>
         </div>
 
-        <!-- Top Harmattan Status Bar -->
+        <!-- Minimalist Centered 3-Dot Harmattan Bar -->
         <header id="status-bar" class="status-bar">
-          <div class="status-left">
-            <span id="status-time" class="status-time">00:00</span>
-            <span id="status-signal" class="status-signal" title="สถานะเครือข่าย">
-              <span class="signal-dot" aria-hidden="true"></span>
-              <span class="signal-label">Wi-Fi</span>
-            </span>
-          </div>
-
-          <nav id="pane-dots" class="pane-dots" aria-label="สลับหน้าจอหลัก MeeGo">
-            <button type="button" class="pane-dot-btn" data-pane="0" aria-label="หน้า Events (กิจกรรม)" title="Events (กิจกรรม)">
+          <nav id="pane-dots" class="pane-dots" aria-label="ควบคุมหน้าจอ MeeGo: แตะเพื่อย่อแอป หรือสลับหน้าจอ" title="แตะเพื่อย่อหน้าต่าง / แตะซ้ำเพื่อกลับหน้าหลัก">
+            <button type="button" class="pane-dot-btn" data-pane="0" aria-label="Events (กิจกรรม)" title="Events (กิจกรรม)">
               <span class="dot"></span>
             </button>
-            <button type="button" class="pane-dot-btn is-active" data-pane="1" aria-label="หน้า Applications (แอปพลิเคชัน)" title="Applications (แอปพลิเคชัน)">
+            <button type="button" class="pane-dot-btn is-active" data-pane="1" aria-label="หน้าหลัก (แอปพลิเคชัน)" title="หน้าหลัก (แอปพลิเคชัน)">
               <span class="dot"></span>
             </button>
-            <button type="button" class="pane-dot-btn" data-pane="2" aria-label="หน้า Open Apps (แอปที่เปิดอยู่)" title="Open Apps (แอปที่เปิดอยู่)">
+            <button type="button" class="pane-dot-btn" data-pane="2" aria-label="Open Apps (แอปที่เปิดอยู่)" title="Open Apps (แอปที่เปิดอยู่)">
               <span class="dot"></span>
             </button>
-            <span id="pane-active-label" class="pane-active-label">แอปพลิเคชัน</span>
           </nav>
-
-          <div class="status-right">
-            <span id="status-battery" class="status-battery" title="แบตเตอรี่">
-              <span class="battery-shell" aria-hidden="true">
-                <span id="battery-fill" class="battery-fill"></span>
-              </span>
-              <span id="battery-text" class="battery-text">96%</span>
-            </span>
-            <button
-              id="status-menu-btn"
-              type="button"
-              class="status-menu-trigger"
-              aria-expanded="false"
-              aria-controls="status-menu"
-              aria-label="เปิดเมนูสถานะ Harmattan"
-              title="เมนูสถานะ"
-            >
-              <span class="status-chevron" aria-hidden="true">▾</span>
-            </button>
-          </div>
         </header>
-
-        <!-- Pull-Down Harmattan Status Menu -->
-        <div id="status-menu-backdrop" class="status-menu-backdrop" hidden></div>
-        <section id="status-menu" class="status-menu" aria-label="เมนูสถานะและตั้งค่าด่วน" hidden>
-          <div class="status-menu-header">
-            <div>
-              <div class="status-menu-brand">Hospital MeeGo Portal</div>
-              <div id="menu-date" class="status-menu-date">กำลังโหลดวันที่...</div>
-            </div>
-            <div id="menu-network-status" class="status-menu-pill is-online">ออนไลน์</div>
-          </div>
-
-          <div class="status-menu-actions">
-            <button id="menu-pin-btn" type="button" class="menu-action-btn is-primary">
-              <span class="menu-action-icon" aria-hidden="true">＋</span>
-              <span class="menu-action-text">
-                <strong>ปักลิงก์เว็บเป็นไอคอน</strong>
-                <small>เพิ่ม URL เป็นแอปหน้าโฮม</small>
-              </span>
-            </button>
-            <button id="menu-edit-btn" type="button" class="menu-action-btn">
-              <span class="menu-action-icon" aria-hidden="true">✎</span>
-              <span class="menu-action-text">
-                <strong>แก้ไขไอคอนหน้าแอป</strong>
-                <small>ลากสลับตำแหน่ง แก้ไข หรือลบไอคอน</small>
-              </span>
-            </button>
-            <button id="menu-wallpaper-btn" type="button" class="menu-action-btn">
-              <span class="menu-action-icon" aria-hidden="true">🖼</span>
-              <span class="menu-action-text">
-                <strong>เปลี่ยนภาพพื้นหลัง (Wallpaper)</strong>
-                <small id="menu-wallpaper-subtitle">กำลังใช้: Harmattan ClearBlack</small>
-              </span>
-            </button>
-            <button id="menu-frame-toggle" type="button" class="menu-action-btn">
-              <span class="menu-action-icon" aria-hidden="true">▣</span>
-              <span class="menu-action-text">
-                <strong>สลับโหมดจอ (N9 Frame / เต็มจอ)</strong>
-                <small id="menu-frame-subtitle">กำลังใช้: เต็มจอ</small>
-              </span>
-            </button>
-            <button id="menu-reset-btn" type="button" class="menu-action-btn is-danger">
-              <span class="menu-action-icon" aria-hidden="true">↺</span>
-              <span class="menu-action-text">
-                <strong>รีเซ็ตไอคอนเริ่มต้น</strong>
-                <small>คืนค่าแอปและลิงก์ตัวอย่างเดิม</small>
-              </span>
-            </button>
-          </div>
-        </section>
 
         <!-- 3-Pane Horizontal Swipe Carousel -->
         <main id="carousel-viewport" class="carousel-viewport">
@@ -274,7 +177,8 @@
                 <div id="category-bar" class="category-bar" role="tablist" aria-label="หมวดหมู่ไอคอน"></div>
 
                 <div id="edit-mode-banner" class="edit-mode-banner" hidden>
-                  ลากไอคอนเพื่อจัดเรียงตำแหน่งได้อิสระ • แตะ ✎ เพื่อแก้ไข หรือ × เพื่อลบ
+                  <span>ลากไอคอนเพื่อจัดเรียงตำแหน่งได้อิสระ • แตะ ✎ เพื่อแก้ไข หรือ × เพื่อลบ</span>
+                  <button id="reset-apps-btn" type="button" class="harmattan-chip-btn">รีเซ็ตเริ่มต้น</button>
                 </div>
 
                 <div id="app-grid" class="app-grid" role="list"></div>
@@ -496,11 +400,6 @@
 
         <!-- Toast Feedback -->
         <div id="toast" class="harmattan-toast" role="status" aria-live="polite" hidden></div>
-      </div>
-
-      <!-- N9 Bottom Chin (visible in N9 Handset Frame mode) -->
-      <div class="n9-bezel-bottom" aria-hidden="true">
-        <span class="n9-chin-line"></span>
       </div>
     </div>
   </div>
