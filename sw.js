@@ -1,4 +1,4 @@
-const CACHE_NAME = 'maprow-meego-v1';
+const CACHE_NAME = 'maprow-meego-v2';
 const ASSETS = [
   './',
   './index.html',

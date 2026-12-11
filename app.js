@@ -1828,20 +1828,6 @@
     const wrapper = document.createElement('div');
     wrapper.className = 'iframe-wrapper';
 
-    const helper = document.createElement('div');
-    helper.className = 'iframe-helper-bar';
-    const hostText = document.createElement('span');
-    hostText.textContent = extractHost(app.url) || app.url;
-    const openExtBtn = document.createElement('button');
-    openExtBtn.type = 'button';
-    openExtBtn.className = 'iframe-helper-btn';
-    openExtBtn.textContent = 'เว็บไม่แสดงผล? เปิดในแท็บใหม่ ↗';
-    openExtBtn.addEventListener('click', () => {
-      window.open(app.url, '_blank', 'noopener,noreferrer');
-    });
-    helper.appendChild(hostText);
-    helper.appendChild(openExtBtn);
-
     const stage = document.createElement('div');
     stage.className = 'iframe-stage';
 
@@ -1863,7 +1849,6 @@
 
     stage.appendChild(loader);
     stage.appendChild(iframe);
-    wrapper.appendChild(helper);
     wrapper.appendChild(stage);
 
     return {
@@ -1927,7 +1912,9 @@
     }
 
     currentWindowAppId = app.id;
-    renderSquircleVisual(app, el.windowIcon);
+    const winSq = document.createElement('div');
+    renderSquircleVisual(app, winSq);
+    el.windowIcon.replaceChildren(winSq);
     el.windowTitle.textContent = app.name;
     el.windowHost.textContent = app.kind === 'builtin' ? 'Harmattan System App' : extractHost(app.url) || app.url;
 
