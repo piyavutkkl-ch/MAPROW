@@ -1,0 +1,19 @@
+{
+  "name": "MAPROW — Hospital MeeGo Portal",
+  "short_name": "MAPROW",
+  "description": "MAPROW — Hospital MeeGo Portal หน้ารวม Web App โรงพยาบาล สไตล์ Nokia N9 (MeeGo Harmattan)",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait-primary",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "lang": "th",
+  "icons": [
+    {
+      "src": "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 192 192'%3E%3Crect width='192' height='192' rx='48' fill='%230095df'/%3E%3Ctext x='96' y='124' font-family='sans-serif' font-size='84' font-weight='700' text-anchor='middle' fill='%23ffffff'%3EN9%3C/text%3E%3C/svg%3E",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
