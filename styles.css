@@ -900,6 +900,13 @@ select {
   animation: cardMorphSettle 0.36s var(--mg-spring);
 }
 
+.switcher-card.is-morph-target-hidden {
+  opacity: 0.14;
+  transform: scale(0.96);
+  border-color: rgba(40, 176, 246, 0.42);
+  transition: opacity 0.16s ease, transform 0.2s var(--mg-spring);
+}
+
 @keyframes cardMorphSettle {
   0% {
     transform: scale(1.06);
@@ -1034,6 +1041,49 @@ select {
   will-change: transform, opacity, border-radius;
 }
 
+.app-window-layer.is-window-swiping {
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(40, 176, 246, 0.36);
+  cursor: grabbing;
+}
+
+.meego-root.is-window-swiping .iframe-stage iframe {
+  pointer-events: none;
+}
+
+.window-edge-swipe-left {
+  position: absolute;
+  top: 46px;
+  bottom: 30px;
+  left: 0;
+  width: 22px;
+  z-index: 16;
+  touch-action: pan-y;
+  cursor: grab;
+  background: transparent;
+}
+
+.window-edge-swipe-left::after {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 50%;
+  width: 3px;
+  height: 54px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  opacity: 0.45;
+  transform: translateY(-50%);
+  transition: height 0.2s var(--mg-spring), background 0.2s ease, opacity 0.2s ease, box-shadow 0.2s ease;
+}
+
+.window-edge-swipe-left:hover::after,
+.app-window-layer.is-window-swiping .window-edge-swipe-left::after {
+  height: 82px;
+  background: var(--mg-cyan-bright);
+  box-shadow: 0 0 12px rgba(40, 176, 246, 0.7);
+  opacity: 1;
+}
+
 .app-window-bar {
   height: 46px;
   padding: 0 12px;
@@ -1043,6 +1093,8 @@ select {
   gap: 10px;
   background: linear-gradient(180deg, #161b23 0%, #0d1117 100%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+  touch-action: pan-y;
+  cursor: grab;
   flex-shrink: 0;
 }
 

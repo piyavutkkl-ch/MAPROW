@@ -409,6 +409,7 @@
     switcherGrid: document.getElementById('switcher-grid'),
 
     appWindowLayer: document.getElementById('app-window-layer'),
+    appWindowBar: document.querySelector('#app-window-layer .app-window-bar'),
     windowIcon: document.getElementById('window-icon'),
     windowTitle: document.getElementById('window-title'),
     windowHost: document.getElementById('window-host'),
@@ -417,6 +418,7 @@
     windowMinimizeBtn: document.getElementById('window-minimize-btn'),
     windowCloseBtn: document.getElementById('window-close-btn'),
     mountedAppsHost: document.getElementById('mounted-apps-host'),
+    windowEdgeSwipeLeft: document.getElementById('window-edge-swipe-left'),
     windowSwipeHandle: document.getElementById('window-swipe-handle'),
 
     pinModalBackdrop: document.getElementById('pin-modal-backdrop'),
@@ -1836,8 +1838,24 @@
   }
 
   let activeWindowAnim = null;
+  let windowSwipeSession = null;
 
-  function cancelActiveWindowAnim() {
+  function resetWindowSwipeVisuals() {
+    el.appWindowLayer.style.transform = '';
+    el.appWindowLayer.style.borderRadius = '';
+    el.appWindowLayer.style.opacity = '';
+    el.appWindowLayer.classList.remove('is-window-swiping');
+    el.meegoShell.classList.remove('is-window-swiping');
+    el.carouselViewport.style.transition = '';
+    el.carouselViewport.style.transform = '';
+    el.carouselViewport.style.opacity = '';
+    el.carouselViewport.style.filter = '';
+    el.switcherGrid.querySelectorAll('.switcher-card.is-morph-target-hidden').forEach((node) => {
+      node.classList.remove('is-morph-target-hidden');
+    });
+  }
+
+  function cancelActiveWindowAnim(preserveSwipeVisuals) {
     if (activeWindowAnim) {
       try {
         activeWindowAnim.cancel();
@@ -1847,6 +1865,199 @@
       activeWindowAnim = null;
     }
     isWindowMorphing = false;
+    if (!preserveSwipeVisuals) {
+      windowSwipeSession = null;
+      resetWindowSwipeVisuals();
+    }
+  }
+
+  function computeSwipeMorphTransform(session, dx, dy = 0) {
+    const dragDistance = session.dragDistance || 300;
+    const p = Math.max(0, Math.min(1, dx / dragDistance));
+    const width = session.fromRect && session.fromRect.width ? session.fromRect.width : 360;
+    const p1x = Math.max(Math.min(width * 0.22, 160), session.targetDx * 0.65);
+    const tx = 2 * (1 - p) * p * p1x + p * p * session.targetDx;
+    const easeY = 1 - Math.pow(1 - p, 2);
+    const dyDrift = Math.max(-36, Math.min(36, dy * 0.18)) * (1 - p);
+    const ty = session.targetDy * easeY + dyDrift;
+    const sx = 1 - p + session.targetSx * p;
+    const sy = 1 - p + session.targetSy * p;
+    const radius = Math.min(18, p * 24);
+    const opacity = p > 0.72 ? 1 - ((p - 0.72) / 0.28) * 0.16 : 1;
+    const vpScale = 0.95 + 0.05 * p;
+    const vpOpacity = 0.45 + 0.55 * p;
+    const vpBrightness = 0.75 + 0.25 * p;
+
+    return {
+      progress: p,
+      tx,
+      ty,
+      sx,
+      sy,
+      radius,
+      opacity,
+      vpScale,
+      vpOpacity,
+      vpBrightness
+    };
+  }
+
+  function animateWindowMorphFromState(fromState, session, onFinish) {
+    cancelActiveWindowAnim(true);
+    const layer = el.appWindowLayer;
+    const targetCard = session && session.targetCard;
+    const prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    // Trigger smooth CSS background glide from scrubbed scale/opacity to resting 100%
+    void el.carouselViewport.offsetWidth;
+    el.meegoShell.classList.remove('has-open-window');
+    requestAnimationFrame(() => {
+      el.carouselViewport.style.transition = '';
+      el.carouselViewport.style.transform = '';
+      el.carouselViewport.style.opacity = '';
+      el.carouselViewport.style.filter = '';
+    });
+
+    if (prefersReduced || typeof layer.animate !== 'function') {
+      resetWindowSwipeVisuals();
+      isWindowMorphing = false;
+      onFinish();
+      return;
+    }
+
+    layer.style.transform = '';
+    layer.style.borderRadius = '';
+    layer.style.opacity = '';
+
+    const keyframes = [
+      {
+        transform: `translate3d(${fromState.tx.toFixed(1)}px, ${fromState.ty.toFixed(1)}px, 0) scale(${fromState.sx.toFixed(4)}, ${fromState.sy.toFixed(4)})`,
+        borderRadius: `${fromState.radius.toFixed(1)}px`,
+        opacity: fromState.opacity
+      },
+      {
+        transform: `translate3d(${session.targetDx.toFixed(1)}px, ${session.targetDy.toFixed(1)}px, 0) scale(${session.targetSx.toFixed(4)}, ${session.targetSy.toFixed(4)})`,
+        borderRadius: '18px',
+        opacity: 0.12
+      }
+    ];
+
+    const duration = Math.max(150, Math.min(280, Math.round(280 * (1 - fromState.progress * 0.55))));
+    isWindowMorphing = true;
+    const anim = layer.animate(keyframes, {
+      duration,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'forwards'
+    });
+    activeWindowAnim = anim;
+
+    let completed = false;
+    const finalize = () => {
+      if (completed) return;
+      completed = true;
+      if (activeWindowAnim === anim) {
+        activeWindowAnim = null;
+      }
+      onFinish();
+      try {
+        anim.cancel();
+      } catch (_err) {
+        // Ignore cancel errors
+      }
+      resetWindowSwipeVisuals();
+      isWindowMorphing = false;
+      if (targetCard && targetCard.isConnected) {
+        targetCard.classList.add('is-morph-landing');
+        setTimeout(() => {
+          targetCard.classList.remove('is-morph-landing');
+        }, 380);
+      }
+    };
+
+    if (anim.finished && typeof anim.finished.then === 'function') {
+      anim.finished.then(finalize, finalize);
+    } else {
+      setTimeout(finalize, duration + 20);
+    }
+  }
+
+  function animateWindowSnapBack(fromState, session) {
+    cancelActiveWindowAnim(true);
+    const layer = el.appWindowLayer;
+    const prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    void el.carouselViewport.offsetWidth;
+    requestAnimationFrame(() => {
+      el.carouselViewport.style.transition = '';
+      el.carouselViewport.style.transform = '';
+      el.carouselViewport.style.opacity = '';
+      el.carouselViewport.style.filter = '';
+    });
+
+    const restorePane = () => {
+      if (session && typeof session.prevPane === 'number' && !el.appWindowLayer.hidden) {
+        setActivePane(session.prevPane, true);
+      }
+    };
+
+    if (prefersReduced || typeof layer.animate !== 'function') {
+      resetWindowSwipeVisuals();
+      restorePane();
+      isWindowMorphing = false;
+      return;
+    }
+
+    layer.style.transform = '';
+    layer.style.borderRadius = '';
+    layer.style.opacity = '';
+
+    const keyframes = [
+      {
+        transform: `translate3d(${fromState.tx.toFixed(1)}px, ${fromState.ty.toFixed(1)}px, 0) scale(${fromState.sx.toFixed(4)}, ${fromState.sy.toFixed(4)})`,
+        borderRadius: `${fromState.radius.toFixed(1)}px`,
+        opacity: fromState.opacity
+      },
+      {
+        transform: 'translate3d(0, 0, 0) scale(1, 1)',
+        borderRadius: '0px',
+        opacity: 1
+      }
+    ];
+
+    isWindowMorphing = true;
+    const anim = layer.animate(keyframes, {
+      duration: 240,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'forwards'
+    });
+    activeWindowAnim = anim;
+
+    let completed = false;
+    const finalize = () => {
+      if (completed) return;
+      completed = true;
+      if (activeWindowAnim === anim) {
+        activeWindowAnim = null;
+      }
+      try {
+        anim.cancel();
+      } catch (_err) {
+        // Ignore cancel errors
+      }
+      resetWindowSwipeVisuals();
+      restorePane();
+      isWindowMorphing = false;
+    };
+
+    if (anim.finished && typeof anim.finished.then === 'function') {
+      anim.finished.then(finalize, finalize);
+    } else {
+      setTimeout(finalize, 260);
+    }
   }
 
   function animateWindowMorphOpen(originRect) {
@@ -2559,19 +2770,167 @@
       }
     });
 
-    /* Harmattan bottom swipe handle (tap or drag up/down to minimize) */
-    let handleStartY = null;
-    el.windowSwipeHandle.addEventListener('pointerdown', (e) => {
-      handleStartY = e.clientY;
+    /* Nokia N9 interactive 1:1 right-swipe morph to Open Apps card */
+    el.appWindowLayer.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (el.appWindowLayer.hidden || isWindowMorphing || !currentWindowAppId) return;
+      if (e.target.closest('.window-ctrl-btn, .iframe-helper-btn, input, textarea, select, a')) return;
+
+      const isEdge = Boolean(e.target.closest('#window-edge-swipe-left'));
+      const isBar = Boolean(e.target.closest('.app-window-bar'));
+      const isHandle = Boolean(e.target.closest('#window-swipe-handle'));
+      const isBuiltinArea = !isEdge && !isBar && !isHandle && Boolean(e.target.closest('.builtin-app'));
+      if (!isEdge && !isBar && !isHandle && !isBuiltinArea) return;
+
+      windowSwipeSession = {
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        lastX: e.clientX,
+        lastTime: performance.now(),
+        vx: 0,
+        dx: 0,
+        dy: 0,
+        locked: null,
+        isEdge,
+        isBar,
+        isHandle,
+        prevPane: activePane,
+        fromRect: null,
+        targetCard: null,
+        targetDx: 0,
+        targetDy: 0,
+        targetSx: 0.45,
+        targetSy: 0.32,
+        dragDistance: 300,
+        lastState: null
+      };
     });
-    el.windowSwipeHandle.addEventListener('pointerup', (e) => {
-      if (handleStartY === null) return;
-      const dy = Math.abs(e.clientY - handleStartY);
-      handleStartY = null;
-      if (dy < 12 || dy >= 22) {
-        minimizeActiveWindow();
+
+    el.appWindowLayer.addEventListener('pointermove', (e) => {
+      const s = windowSwipeSession;
+      if (!s || e.pointerId !== s.pointerId) return;
+
+      const dx = e.clientX - s.startX;
+      const dy = e.clientY - s.startY;
+      const now = performance.now();
+      const dt = Math.max(4, now - s.lastTime);
+      const instVx = (e.clientX - s.lastX) / dt;
+      s.vx = s.vx * 0.6 + instVx * 0.4;
+      s.lastX = e.clientX;
+      s.lastTime = now;
+      s.dx = dx;
+      s.dy = dy;
+
+      if (!s.locked) {
+        const minDx = s.isEdge ? 6 : (s.isBar || s.isHandle) ? 8 : 14;
+        if (dx > minDx && dx > Math.abs(dy) * 1.15) {
+          s.locked = 'right';
+          try {
+            el.appWindowLayer.setPointerCapture(e.pointerId);
+          } catch (_err) {
+            // Ignore environments without pointer capture
+          }
+          el.meegoShell.classList.add('is-window-swiping');
+          el.appWindowLayer.classList.add('is-window-swiping');
+
+          setActivePane(2, true);
+          renderSwitcher();
+          s.fromRect = el.appWindowLayer.getBoundingClientRect();
+
+          // Measure exact unscaled switcher card rect without visual flash
+          el.carouselViewport.style.transition = 'none';
+          el.carouselViewport.style.transform = 'scale(1)';
+          const targetCard = currentWindowAppId
+            ? el.switcherGrid.querySelector(`.switcher-card[data-app-id="${currentWindowAppId}"]`)
+            : null;
+          const cardRect = targetCard ? targetCard.getBoundingClientRect() : null;
+          el.carouselViewport.style.transform = 'scale(0.95)';
+          el.carouselViewport.style.opacity = '0.45';
+          el.carouselViewport.style.filter = 'brightness(0.75)';
+
+          const winW = s.fromRect && s.fromRect.width ? s.fromRect.width : 360;
+          const winH = s.fromRect && s.fromRect.height ? s.fromRect.height : 560;
+          if (cardRect && cardRect.width > 4 && cardRect.height > 4 && s.fromRect.width && s.fromRect.height) {
+            const fx = s.fromRect.left + s.fromRect.width / 2;
+            const fy = s.fromRect.top + s.fromRect.height / 2;
+            const cx = cardRect.left + cardRect.width / 2;
+            const cy = cardRect.top + cardRect.height / 2;
+            s.targetDx = cx - fx;
+            s.targetDy = cy - fy;
+            s.targetSx = Math.max(0.14, Math.min(0.92, cardRect.width / s.fromRect.width));
+            s.targetSy = Math.max(0.12, Math.min(0.92, cardRect.height / s.fromRect.height));
+          } else {
+            s.targetDx = 0;
+            s.targetDy = Math.round(winH * 0.08);
+            s.targetSx = 0.45;
+            s.targetSy = 0.32;
+          }
+          s.dragDistance = Math.max(220, Math.min(440, winW * 0.72));
+
+          if (targetCard) {
+            targetCard.classList.add('is-morph-target-hidden');
+            s.targetCard = targetCard;
+          }
+        } else if (!s.isHandle && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
+          windowSwipeSession = null;
+          return;
+        } else if (dx < -14 && !s.isHandle) {
+          windowSwipeSession = null;
+          return;
+        }
+      }
+
+      if (s.locked === 'right') {
+        const st = computeSwipeMorphTransform(s, Math.max(0, dx), dy);
+        s.lastState = st;
+        el.appWindowLayer.style.transform = `translate3d(${st.tx.toFixed(1)}px, ${st.ty.toFixed(1)}px, 0) scale(${st.sx.toFixed(4)}, ${st.sy.toFixed(4)})`;
+        el.appWindowLayer.style.borderRadius = `${st.radius.toFixed(1)}px`;
+        el.appWindowLayer.style.opacity = st.opacity.toFixed(3);
+        el.carouselViewport.style.transform = `scale(${st.vpScale.toFixed(4)})`;
+        el.carouselViewport.style.opacity = st.vpOpacity.toFixed(3);
+        el.carouselViewport.style.filter = `brightness(${st.vpBrightness.toFixed(3)})`;
       }
     });
+
+    const finishSwipe = (e) => {
+      const s = windowSwipeSession;
+      if (!s || e.pointerId !== s.pointerId) return;
+      try {
+        el.appWindowLayer.releasePointerCapture(e.pointerId);
+      } catch (_err) {
+        // Ignore if not captured
+      }
+      windowSwipeSession = null;
+
+      if (s.locked === 'right') {
+        suppressTileClickUntil = Date.now() + 260;
+        const isCancelled = e.type === 'pointercancel';
+        const st = s.lastState || computeSwipeMorphTransform(s, Math.max(0, s.dx), s.dy);
+        const shouldMinimize = !isCancelled && (st.progress >= 0.26 || (s.dx > 36 && s.vx > 0.42));
+
+        if (shouldMinimize) {
+          currentWindowAppId = null;
+          justMinimizedViaPill = true;
+          animateWindowMorphFromState(st, s, () => {
+            el.appWindowLayer.hidden = true;
+          });
+        } else {
+          animateWindowSnapBack(st, s);
+        }
+        return;
+      }
+
+      if (s.isHandle && e.type === 'pointerup') {
+        if (Math.abs(s.dx) < 12 && (Math.abs(s.dy) < 12 || Math.abs(s.dy) >= 22)) {
+          minimizeActiveWindow();
+        }
+      }
+    };
+
+    el.appWindowLayer.addEventListener('pointerup', finishSwipe);
+    el.appWindowLayer.addEventListener('pointercancel', finishSwipe);
+
     el.windowSwipeHandle.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
@@ -2629,6 +2988,16 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (windowSwipeSession) {
+          const s = windowSwipeSession;
+          windowSwipeSession = null;
+          if (s.locked === 'right') {
+            const st = s.lastState || computeSwipeMorphTransform(s, Math.max(0, s.dx), s.dy);
+            animateWindowSnapBack(st, s);
+            return;
+          }
+          resetWindowSwipeVisuals();
+        }
         if (activeIconDrag || pendingIconDrag) {
           finishIconDrag(null);
         } else if (!el.wallpaperModal.hidden) {
