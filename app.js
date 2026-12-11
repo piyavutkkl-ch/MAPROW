@@ -420,6 +420,7 @@
     mountedAppsHost: document.getElementById('mounted-apps-host'),
     windowEdgeSwipeLeft: document.getElementById('window-edge-swipe-left'),
     windowSwipeHandle: document.getElementById('window-swipe-handle'),
+    windowDragShield: document.getElementById('window-drag-shield'),
 
     pinModalBackdrop: document.getElementById('pin-modal-backdrop'),
     pinModal: document.getElementById('pin-modal'),
@@ -1844,8 +1845,8 @@
     el.appWindowLayer.style.transform = '';
     el.appWindowLayer.style.borderRadius = '';
     el.appWindowLayer.style.opacity = '';
-    el.appWindowLayer.classList.remove('is-window-swiping');
-    el.meegoShell.classList.remove('is-window-swiping');
+    el.appWindowLayer.classList.remove('is-window-swiping', 'is-pointer-tracking');
+    el.meegoShell.classList.remove('is-window-swiping', 'is-pointer-tracking');
     el.carouselViewport.style.transition = '';
     el.carouselViewport.style.transform = '';
     el.carouselViewport.style.opacity = '';
@@ -1875,13 +1876,15 @@
     const dragDistance = session.dragDistance || 300;
     const p = Math.max(0, Math.min(1, dx / dragDistance));
     const width = session.fromRect && session.fromRect.width ? session.fromRect.width : 360;
+    const height = session.fromRect && session.fromRect.height ? session.fromRect.height : 560;
     const p1x = Math.max(Math.min(width * 0.22, 160), session.targetDx * 0.65);
     const tx = 2 * (1 - p) * p * p1x + p * p * session.targetDx;
-    const easeY = 1 - Math.pow(1 - p, 2);
-    const dyDrift = Math.max(-36, Math.min(36, dy * 0.18)) * (1 - p);
-    const ty = session.targetDy * easeY + dyDrift;
+    const easeY = p;
+    const dyDrift = Math.max(-24, Math.min(24, dy * 0.12)) * (1 - p);
     const sx = 1 - p + session.targetSx * p;
     const sy = 1 - p + session.targetSy * p;
+    const minTy = -((1 - sy) * height) / 2;
+    const ty = Math.max(minTy, session.targetDy * easeY + dyDrift);
     const radius = Math.min(18, p * 24);
     const opacity = p > 0.72 ? 1 - ((p - 0.72) / 0.28) * 0.16 : 1;
     const vpScale = 0.95 + 0.05 * p;
@@ -2770,6 +2773,20 @@
       }
     });
 
+    const clearPointerTracking = (pointerId) => {
+      el.meegoShell.classList.remove('is-pointer-tracking');
+      el.appWindowLayer.classList.remove('is-pointer-tracking');
+      if (pointerId !== undefined && pointerId !== null) {
+        try {
+          if (typeof el.appWindowLayer.hasPointerCapture !== 'function' || el.appWindowLayer.hasPointerCapture(pointerId)) {
+            el.appWindowLayer.releasePointerCapture(pointerId);
+          }
+        } catch (_err) {
+          // Ignore if not captured
+        }
+      }
+    };
+
     /* Nokia N9 interactive 1:1 right-swipe morph to Open Apps card */
     el.appWindowLayer.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
@@ -2781,6 +2798,16 @@
       const isHandle = Boolean(e.target.closest('#window-swipe-handle'));
       const isBuiltinArea = !isEdge && !isBar && !isHandle && Boolean(e.target.closest('.builtin-app'));
       if (!isEdge && !isBar && !isHandle && !isBuiltinArea) return;
+
+      if (isEdge || isBar || isHandle) {
+        el.meegoShell.classList.add('is-pointer-tracking');
+        el.appWindowLayer.classList.add('is-pointer-tracking');
+        try {
+          el.appWindowLayer.setPointerCapture(e.pointerId);
+        } catch (_err) {
+          // Ignore environments without pointer capture
+        }
+      }
 
       windowSwipeSession = {
         pointerId: e.pointerId,
@@ -2807,7 +2834,7 @@
       };
     });
 
-    el.appWindowLayer.addEventListener('pointermove', (e) => {
+    window.addEventListener('pointermove', (e) => {
       const s = windowSwipeSession;
       if (!s || e.pointerId !== s.pointerId) return;
 
@@ -2874,9 +2901,11 @@
           }
         } else if (!s.isHandle && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
           windowSwipeSession = null;
+          clearPointerTracking(e.pointerId);
           return;
         } else if (dx < -14 && !s.isHandle) {
           windowSwipeSession = null;
+          clearPointerTracking(e.pointerId);
           return;
         }
       }
@@ -2896,11 +2925,7 @@
     const finishSwipe = (e) => {
       const s = windowSwipeSession;
       if (!s || e.pointerId !== s.pointerId) return;
-      try {
-        el.appWindowLayer.releasePointerCapture(e.pointerId);
-      } catch (_err) {
-        // Ignore if not captured
-      }
+      clearPointerTracking(e.pointerId);
       windowSwipeSession = null;
 
       if (s.locked === 'right') {
@@ -2928,8 +2953,20 @@
       }
     };
 
-    el.appWindowLayer.addEventListener('pointerup', finishSwipe);
-    el.appWindowLayer.addEventListener('pointercancel', finishSwipe);
+    window.addEventListener('pointerup', finishSwipe);
+    window.addEventListener('pointercancel', finishSwipe);
+    window.addEventListener('blur', () => {
+      const s = windowSwipeSession;
+      if (!s) return;
+      windowSwipeSession = null;
+      clearPointerTracking(s.pointerId);
+      if (s.locked === 'right') {
+        const st = s.lastState || computeSwipeMorphTransform(s, Math.max(0, s.dx), s.dy);
+        animateWindowSnapBack(st, s);
+      } else {
+        resetWindowSwipeVisuals();
+      }
+    });
 
     el.windowSwipeHandle.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
@@ -3186,7 +3223,14 @@
   function registerPwaServiceWorker() {
     try {
       if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-        navigator.serviceWorker.register('./sw.js').catch(() => {});
+        navigator.serviceWorker
+          .register('./sw.js', { updateViaCache: 'none' })
+          .then((reg) => {
+            if (reg && typeof reg.update === 'function') {
+              reg.update().catch(() => {});
+            }
+          })
+          .catch(() => {});
       }
     } catch (_err) {
       // Ignore in sandboxed contexts

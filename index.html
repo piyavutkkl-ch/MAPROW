@@ -9,7 +9,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230095df'/%3E%3Ctext x='32' y='42' font-family='sans-serif' font-size='28' font-weight='700' text-anchor='middle' fill='%23ffffff'%3EN9%3C/text%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='44' fill='%230095df'/%3E%3Ctext x='90' y='116' font-family='sans-serif' font-size='76' font-weight='700' text-anchor='middle' fill='%23ffffff'%3EN9%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./styles.css?v=5" />
 </head>
 <body>
   <!-- Continuous Harmattan Squircle ClipPath (kept visually collapsed without display:none so CSS clip-path works reliably) -->
@@ -238,6 +238,8 @@
           </div>
         </section>
 
+        <div id="window-drag-shield" class="window-drag-shield" aria-hidden="true"></div>
+
         <!-- Pin / Edit Web Link Sheet Modal -->
         <div id="pin-modal-backdrop" class="pin-modal-backdrop" hidden></div>
         <section id="pin-modal" class="pin-modal" role="dialog" aria-modal="true" aria-labelledby="pin-modal-title" hidden>
@@ -406,6 +408,6 @@
     </div>
   </div>
 
-  <script src="./app.js"></script>
+  <script src="./app.js?v=5"></script>
 </body>
 </html>
