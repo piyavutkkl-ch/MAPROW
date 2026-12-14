@@ -627,35 +627,72 @@
   }
 
   /* ========================================================================
-     3-Pane Swipe Carousel Controller
+     3-Pane Infinite Circular Swipe Carousel Controller
      ======================================================================== */
+  function getCircularSlot(paneIdx, centerPane) {
+    const diff = (((paneIdx - centerPane) % 3) + 3) % 3;
+    return diff === 2 ? -1 : diff;
+  }
+
+  function applyCarouselDragOffset(dx, viewportWidth) {
+    const w = viewportWidth || el.carouselViewport.clientWidth || 360;
+    const ratio = dx / w;
+    const panes = [el.paneEvents, el.paneApps, el.paneSwitcher];
+    panes.forEach((paneEl, idx) => {
+      if (!paneEl) return;
+      const baseSlot = getCircularSlot(idx, activePane);
+      const offsetPercent = baseSlot * 100 + ratio * 100;
+      const distNorm = Math.min(1, Math.abs(baseSlot + ratio));
+      const scale = 1 - 0.035 * distNorm;
+      const opacity = 1 - 0.28 * distNorm;
+      paneEl.style.transform = `translate3d(${offsetPercent.toFixed(2)}%, 0, 0) scale(${scale.toFixed(4)})`;
+      paneEl.style.opacity = opacity.toFixed(3);
+    });
+  }
+
   function setActivePane(index, immediate) {
-    const clamped = Math.max(0, Math.min(2, index));
-    activePane = clamped;
-    if (clamped !== 2) {
+    const prevActive = activePane;
+    const nextActive = ((index % 3) + 3) % 3;
+    activePane = nextActive;
+    if (nextActive !== 2) {
       justMinimizedViaPill = false;
     }
-    el.meegoShell.setAttribute('data-active-pane', String(clamped));
+    el.meegoShell.setAttribute('data-active-pane', String(nextActive));
+    el.carouselTrack.classList.remove('is-dragging');
 
-    [el.paneEvents, el.paneApps, el.paneSwitcher].forEach((paneEl, idx) => {
-      if (paneEl) {
-        paneEl.classList.toggle('is-pane-active', idx === clamped);
+    const panes = [el.paneEvents, el.paneApps, el.paneSwitcher];
+    const instantPanes = [];
+    panes.forEach((paneEl, idx) => {
+      if (!paneEl) return;
+      const prevSlot = getCircularSlot(idx, prevActive);
+      const nextSlot = getCircularSlot(idx, nextActive);
+      const isInstant = Boolean(immediate) || (prevActive !== nextActive && Math.abs(nextSlot - prevSlot) === 2);
+      if (isInstant) {
+        paneEl.classList.add('is-pane-instant');
+        instantPanes.push(paneEl);
+      } else {
+        paneEl.classList.remove('is-pane-instant');
       }
+      const isActive = idx === nextActive;
+      paneEl.classList.toggle('is-pane-active', isActive);
+      paneEl.style.transform = `translate3d(${nextSlot * 100}%, 0, 0) scale(${isActive ? 1 : 0.965})`;
+      paneEl.style.opacity = isActive ? '1' : '0.72';
     });
+
+    if (instantPanes.length) {
+      void el.carouselTrack.offsetWidth;
+      requestAnimationFrame(() => {
+        instantPanes.forEach((pEl) => pEl.classList.remove('is-pane-instant'));
+      });
+    }
 
     const dotBtns = el.paneDots.querySelectorAll('.pane-dot-btn');
     dotBtns.forEach((btn) => {
-      btn.classList.toggle('is-active', Number(btn.dataset.pane) === clamped);
+      btn.classList.toggle('is-active', Number(btn.dataset.pane) === nextActive);
     });
 
-    if (immediate) {
-      el.carouselTrack.classList.add('is-dragging');
-    } else {
-      el.carouselTrack.classList.remove('is-dragging');
-    }
-    el.carouselTrack.style.transform = `translate3d(-${clamped * 33.333333}%, 0, 0)`;
-    if (immediate) {
-      requestAnimationFrame(() => el.carouselTrack.classList.remove('is-dragging'));
+    if (nextActive === 2) {
+      requestAnimationFrame(syncSwitcherThumbnailScales);
     }
   }
 
@@ -677,6 +714,9 @@
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
+        lastX: e.clientX,
+        lastTime: performance.now(),
+        vx: 0,
         dx: 0,
         locked: null,
         width: viewport.clientWidth || 360
@@ -691,6 +731,12 @@
       if (!dragSession || e.pointerId !== dragSession.pointerId) return;
       const dx = e.clientX - dragSession.startX;
       const dy = e.clientY - dragSession.startY;
+      const now = performance.now();
+      const dt = Math.max(4, now - dragSession.lastTime);
+      const instVx = (e.clientX - dragSession.lastX) / dt;
+      dragSession.vx = dragSession.vx * 0.6 + instVx * 0.4;
+      dragSession.lastX = e.clientX;
+      dragSession.lastTime = now;
       dragSession.dx = dx;
 
       if (!dragSession.locked) {
@@ -705,13 +751,7 @@
       }
 
       if (dragSession.locked === 'x') {
-        let adjustedDx = dx;
-        if ((activePane === 0 && dx > 0) || (activePane === 2 && dx < 0)) {
-          adjustedDx = dx * 0.28; // Rubber-band edge resistance
-        }
-        const basePercent = -activePane * 33.333333;
-        const deltaPercent = (adjustedDx / dragSession.width) * 33.333333;
-        el.carouselTrack.style.transform = `translate3d(${basePercent + deltaPercent}%, 0, 0)`;
+        applyCarouselDragOffset(dx, dragSession.width);
       }
     });
 
@@ -723,10 +763,10 @@
       if (session.locked === 'x') {
         suppressTileClickUntil = Date.now() + 260;
         const threshold = Math.min(90, session.width * 0.2);
-        if (session.dx < -threshold && activePane < 2) {
-          setActivePane(activePane + 1);
-        } else if (session.dx > threshold && activePane > 0) {
-          setActivePane(activePane - 1);
+        if (session.dx < -threshold || (session.dx < -28 && session.vx < -0.35)) {
+          setActivePane((activePane + 1) % 3);
+        } else if (session.dx > threshold || (session.dx > 28 && session.vx > 0.35)) {
+          setActivePane((activePane + 2) % 3);
         } else {
           setActivePane(activePane);
         }
@@ -1838,10 +1878,66 @@
     return instance;
   }
 
+  function safeMoveNode(parent, node) {
+    if (!parent || !node) return;
+    if (node.parentNode === parent) return;
+    if (typeof parent.moveBefore === 'function' && parent.isConnected && node.isConnected) {
+      try {
+        parent.moveBefore(node, null);
+        return;
+      } catch (_err) {
+        // Fallback to appendChild
+      }
+    }
+    parent.appendChild(node);
+  }
+
+  function syncSwitcherThumbnailScales() {
+    const vw = Math.max(390, Math.round(el.meegoShell.clientWidth || 1024));
+    const vh = Math.max(480, Math.round((el.meegoShell.clientHeight || 640) - 112));
+    el.switcherGrid.querySelectorAll('.switcher-card-live-stage').forEach((stage) => {
+      const rect = stage.getBoundingClientRect();
+      if (rect.width > 20) {
+        const scale = rect.width / vw;
+        stage.style.setProperty('--live-vw', `${vw}px`);
+        stage.style.setProperty('--live-vh', `${vh}px`);
+        stage.style.setProperty('--live-scale', scale.toFixed(5));
+      }
+    });
+  }
+
+  function dockAppToSwitcherCard(appId) {
+    if (!appId) return;
+    const inst = mountedApps.get(appId);
+    if (!inst) return;
+    let card = el.switcherGrid.querySelector(`.switcher-card[data-app-id="${appId}"]`);
+    if (!card) {
+      renderSwitcher();
+      card = el.switcherGrid.querySelector(`.switcher-card[data-app-id="${appId}"]`);
+    }
+    if (!card) return;
+    const stage = card.querySelector('.switcher-card-live-stage');
+    if (!stage) return;
+    inst.el.classList.add('is-active');
+    safeMoveNode(stage, inst.el);
+    if (typeof inst.onShow === 'function') {
+      inst.onShow();
+    }
+    syncSwitcherThumbnailScales();
+  }
+
+  function undockAppToWindowHost(appId) {
+    if (!appId) return;
+    const inst = mountedApps.get(appId);
+    if (!inst) return;
+    safeMoveNode(el.mountedAppsHost, inst.el);
+  }
+
   let activeWindowAnim = null;
   let windowSwipeSession = null;
   let topBarPaneDragSession = null;
   let activeViewportBounceAnim = null;
+  let pendingMinimizeDockAppId = null;
 
   function cancelActiveViewportBounceAnim() {
     if (activeViewportBounceAnim) {
@@ -2395,15 +2491,31 @@
 
     justMinimizedViaPill = false;
 
+    if (pendingMinimizeDockAppId) {
+      const stalePendingId = pendingMinimizeDockAppId;
+      pendingMinimizeDockAppId = null;
+      if (stalePendingId !== app.id) {
+        dockAppToSwitcherCard(stalePendingId);
+      }
+    }
+    if (currentWindowAppId && currentWindowAppId !== app.id) {
+      dockAppToSwitcherCard(currentWindowAppId);
+    }
+
+    cancelActiveViewportBounceAnim();
+    el.meegoShell.classList.add('has-open-window');
+    el.appWindowLayer.hidden = false;
+
     // In-OS Window (Built-in or Iframe)
     const instance = mountAppInstance(app);
+    undockAppToWindowHost(app.id);
     if (!openAppIds.includes(app.id)) {
       openAppIds.push(app.id);
       pushActivity(app, app.kind === 'builtin' ? 'เปิดแอปในเครื่อง' : `เปิดในหน้าต่าง (${extractHost(app.url)})`);
     }
 
-    mountedApps.forEach((inst, id) => {
-      inst.el.classList.toggle('is-active', id === app.id);
+    el.mountedAppsHost.querySelectorAll('.mounted-app-instance').forEach((node) => {
+      node.classList.toggle('is-active', node === instance.el);
     });
     if (typeof instance.onShow === 'function') {
       instance.onShow();
@@ -2420,9 +2532,6 @@
     el.windowReloadBtn.hidden = !isWeb;
     el.windowExternalBtn.hidden = !isWeb;
 
-    cancelActiveViewportBounceAnim();
-    el.meegoShell.classList.add('has-open-window');
-    el.appWindowLayer.hidden = false;
     animateWindowMorphOpen(originRect);
 
     renderAppGrid();
@@ -2432,6 +2541,7 @@
   function minimizeActiveWindow() {
     if (el.appWindowLayer.hidden) return;
     const closingAppId = currentWindowAppId;
+    pendingMinimizeDockAppId = closingAppId;
     currentWindowAppId = null;
 
     el.meegoShell.classList.remove('has-open-window');
@@ -2443,11 +2553,18 @@
       : null;
 
     animateWindowMorphClose(targetCard, () => {
+      if (pendingMinimizeDockAppId === closingAppId) {
+        pendingMinimizeDockAppId = null;
+      }
+      dockAppToSwitcherCard(closingAppId);
       el.appWindowLayer.hidden = true;
     });
   }
 
   function closeAppWindow(appId) {
+    if (pendingMinimizeDockAppId === appId) {
+      pendingMinimizeDockAppId = null;
+    }
     const inst = mountedApps.get(appId);
     if (inst) {
       inst.el.remove();
@@ -2465,6 +2582,7 @@
   }
 
   function closeAllApps() {
+    pendingMinimizeDockAppId = null;
     cancelActiveWindowAnim();
     [...openAppIds].forEach((id) => {
       const inst = mountedApps.get(id);
@@ -2502,9 +2620,9 @@
     el.switcherGrid.setAttribute('data-density', String(state.switcherDensity));
     el.switcherDensityBtn.textContent = state.switcherDensity === 2 ? '2×2' : '3×3';
     el.closeAllAppsBtn.hidden = openAppIds.length === 0;
-    el.switcherGrid.innerHTML = '';
 
     if (!openAppIds.length) {
+      Array.from(el.switcherGrid.children).forEach((child) => child.remove());
       el.switcherGrid.innerHTML = `
         <div class="switcher-empty">
           <div class="switcher-empty-title">ยังไม่มีแอปเปิดค้างไว้ในขณะนี้</div>
@@ -2516,69 +2634,117 @@
       return;
     }
 
+    const emptyNode = el.switcherGrid.querySelector('.switcher-empty');
+    if (emptyNode) emptyNode.remove();
+
+    el.switcherGrid.querySelectorAll('.switcher-card').forEach((cardNode) => {
+      const cid = cardNode.dataset && cardNode.dataset.appId;
+      if (!cid || !openAppIds.includes(cid)) {
+        cardNode.remove();
+      }
+    });
+
     openAppIds.forEach((appId) => {
       const app = state.apps.find((a) => a.id === appId);
       if (!app) return;
 
-      const card = document.createElement('div');
-      card.className = 'switcher-card';
-      card.dataset.appId = app.id;
-      card.tabIndex = 0;
+      let card = el.switcherGrid.querySelector(`.switcher-card[data-app-id="${app.id}"]`);
+      if (!card) {
+        card = document.createElement('div');
+        card.className = 'switcher-card';
+        card.dataset.appId = app.id;
+        card.tabIndex = 0;
 
-      const closeBtn = document.createElement('button');
-      closeBtn.type = 'button';
-      closeBtn.className = 'switcher-close-btn';
-      closeBtn.textContent = '✕';
-      closeBtn.title = `ปิด ${app.name}`;
-      closeBtn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        closeAppWindow(app.id);
-      });
+        const closeBtn = document.createElement('button');
+        closeBtn.type = 'button';
+        closeBtn.className = 'switcher-close-btn';
+        closeBtn.textContent = '✕';
+        closeBtn.title = `ปิด ${app.name}`;
+        closeBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          closeAppWindow(app.id);
+        });
 
-      const preview = document.createElement('div');
-      preview.className = 'switcher-card-preview';
-      const tag = document.createElement('span');
-      tag.className = 'switcher-preview-tag';
-      tag.textContent = app.kind === 'builtin' ? 'Harmattan App' : extractHost(app.url) || 'Web View';
-      const snippet = document.createElement('div');
-      snippet.className = 'switcher-preview-snippet';
-      snippet.textContent = getSwitcherSummary(app);
-      preview.appendChild(tag);
-      preview.appendChild(snippet);
+        const preview = document.createElement('div');
+        preview.className = 'switcher-card-preview';
 
-      const footer = document.createElement('div');
-      footer.className = 'switcher-card-footer';
-      const miniIcon = document.createElement('div');
-      miniIcon.className = 'switcher-card-icon';
-      const sq = document.createElement('div');
-      renderSquircleVisual(app, sq);
-      miniIcon.appendChild(sq);
+        const liveStage = document.createElement('div');
+        liveStage.className = 'switcher-card-live-stage';
 
-      const title = document.createElement('span');
-      title.className = 'switcher-card-title';
-      title.textContent = app.name;
+        const fallback = document.createElement('div');
+        fallback.className = 'switcher-card-fallback';
+        const tag = document.createElement('span');
+        tag.className = 'switcher-preview-tag';
+        const snippet = document.createElement('div');
+        snippet.className = 'switcher-preview-snippet';
+        fallback.appendChild(tag);
+        fallback.appendChild(snippet);
 
-      footer.appendChild(miniIcon);
-      footer.appendChild(title);
+        const hitShield = document.createElement('div');
+        hitShield.className = 'switcher-card-hit-shield';
 
-      card.appendChild(closeBtn);
-      card.appendChild(preview);
-      card.appendChild(footer);
+        const liveBadge = document.createElement('div');
+        liveBadge.className = 'switcher-card-live-badge';
+        liveBadge.innerHTML = '<span class="live-pulse-dot" aria-hidden="true"></span><span>LIVE</span>';
 
-      const resume = () => {
-        if (Date.now() < suppressTileClickUntil) return;
-        launchApp(app, card);
-      };
-      card.addEventListener('click', resume);
-      card.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          resume();
+        preview.appendChild(liveStage);
+        preview.appendChild(fallback);
+        preview.appendChild(hitShield);
+        preview.appendChild(liveBadge);
+
+        const footer = document.createElement('div');
+        footer.className = 'switcher-card-footer';
+        const miniIcon = document.createElement('div');
+        miniIcon.className = 'switcher-card-icon';
+        const sq = document.createElement('div');
+        renderSquircleVisual(app, sq);
+        miniIcon.appendChild(sq);
+
+        const title = document.createElement('span');
+        title.className = 'switcher-card-title';
+
+        footer.appendChild(miniIcon);
+        footer.appendChild(title);
+
+        card.appendChild(closeBtn);
+        card.appendChild(preview);
+        card.appendChild(footer);
+
+        const resume = () => {
+          if (Date.now() < suppressTileClickUntil) return;
+          launchApp(app, card);
+        };
+        card.addEventListener('click', resume);
+        card.addEventListener('keydown', (e) => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            resume();
+          }
+        });
+
+        el.switcherGrid.appendChild(card);
+      } else {
+        safeMoveNode(el.switcherGrid, card);
+      }
+
+      const tagEl = card.querySelector('.switcher-preview-tag');
+      const snippetEl = card.querySelector('.switcher-preview-snippet');
+      const titleEl = card.querySelector('.switcher-card-title');
+      if (tagEl) tagEl.textContent = app.kind === 'builtin' ? 'Harmattan App' : extractHost(app.url) || 'Web View';
+      if (snippetEl) snippetEl.textContent = getSwitcherSummary(app);
+      if (titleEl) titleEl.textContent = app.name;
+
+      if (app.id !== currentWindowAppId && app.id !== pendingMinimizeDockAppId) {
+        const stage = card.querySelector('.switcher-card-live-stage');
+        const inst = mountedApps.get(app.id);
+        if (stage && inst && inst.el.parentNode !== stage) {
+          inst.el.classList.add('is-active');
+          safeMoveNode(stage, inst.el);
         }
-      });
-
-      el.switcherGrid.appendChild(card);
+      }
     });
+
+    requestAnimationFrame(syncSwitcherThumbnailScales);
   }
 
   /* ========================================================================
@@ -2971,12 +3137,15 @@
           pointerId: e.pointerId,
           startX: e.clientX,
           startY: e.clientY,
+          lastX: e.clientX,
           lastTime: performance.now(),
           dist: 0,
           speed: 0,
+          vx: 0,
           dx: 0,
           dy: 0,
           locked: false,
+          mode: null,
           originPane: activePane,
           lastState: null
         };
@@ -3014,7 +3183,10 @@
         const now = performance.now();
         const dt = Math.max(4, now - s.lastTime);
         const instSpeed = (dist - s.dist) / dt;
+        const instVx = (e.clientX - s.lastX) / dt;
         s.speed = s.speed * 0.6 + instSpeed * 0.4;
+        s.vx = s.vx * 0.6 + instVx * 0.4;
+        s.lastX = e.clientX;
         s.lastTime = now;
         s.dist = dist;
         s.dx = dx;
@@ -3028,16 +3200,26 @@
             // Ignore environments without pointer capture
           }
           el.meegoShell.classList.add('is-topbar-dragging');
-          el.carouselViewport.style.transition = 'none';
-          el.carouselViewport.style.transformOrigin = 'center 28%';
+          if (Math.abs(dx) > Math.abs(dy) * 1.15) {
+            s.mode = 'horizontal';
+            el.carouselTrack.classList.add('is-dragging');
+          } else {
+            s.mode = 'vertical';
+            el.carouselViewport.style.transition = 'none';
+            el.carouselViewport.style.transformOrigin = 'center 28%';
+          }
         }
 
         if (s.locked) {
-          const st = computeTopBarPaneRubberBand(s.originPane, dx, dy);
-          s.lastState = st;
-          el.carouselViewport.style.transform = `translate3d(${st.tx.toFixed(1)}px, ${st.ty.toFixed(1)}px, 0) scale(${st.scale.toFixed(4)})`;
-          el.carouselViewport.style.borderRadius = `${st.borderRadius.toFixed(1)}px`;
-          el.carouselViewport.style.opacity = st.opacity.toFixed(3);
+          if (s.mode === 'horizontal') {
+            applyCarouselDragOffset(dx, el.carouselViewport.clientWidth);
+          } else {
+            const st = computeTopBarPaneRubberBand(s.originPane, dx, dy);
+            s.lastState = st;
+            el.carouselViewport.style.transform = `translate3d(${st.tx.toFixed(1)}px, ${st.ty.toFixed(1)}px, 0) scale(${st.scale.toFixed(4)})`;
+            el.carouselViewport.style.borderRadius = `${st.borderRadius.toFixed(1)}px`;
+            el.carouselViewport.style.opacity = st.opacity.toFixed(3);
+          }
         }
         return;
       }
@@ -3161,6 +3343,20 @@
 
         suppressTileClickUntil = Date.now() + 260;
         suppressTopBarClickUntil = Date.now() + 320;
+
+        if (s.mode === 'horizontal') {
+          el.carouselTrack.classList.remove('is-dragging');
+          const threshold = Math.min(80, (el.carouselViewport.clientWidth || 360) * 0.16);
+          if (e.type !== 'pointercancel' && (s.dx < -threshold || (s.dx < -24 && s.vx < -0.35))) {
+            setActivePane((activePane + 1) % 3);
+          } else if (e.type !== 'pointercancel' && (s.dx > threshold || (s.dx > 24 && s.vx > 0.35))) {
+            setActivePane((activePane + 2) % 3);
+          } else {
+            setActivePane(activePane);
+          }
+          return;
+        }
+
         const st = s.lastState || computeTopBarPaneRubberBand(s.originPane, s.dx, s.dy);
 
         if (s.originPane === 1) {
@@ -3190,9 +3386,15 @@
         const shouldMinimize = !isCancelled && (st.progress >= 0.24 || (s.dist > 34 && s.speed > 0.38));
 
         if (shouldMinimize) {
+          const closingAppId = currentWindowAppId;
+          pendingMinimizeDockAppId = closingAppId;
           currentWindowAppId = null;
           justMinimizedViaPill = true;
           animateWindowMorphFromState(st, s, () => {
+            if (pendingMinimizeDockAppId === closingAppId) {
+              pendingMinimizeDockAppId = null;
+            }
+            dockAppToSwitcherCard(closingAppId);
             el.appWindowLayer.hidden = true;
           });
         } else {
@@ -3223,8 +3425,13 @@
         }
         el.meegoShell.classList.remove('is-topbar-dragging');
         if (ps.locked) {
-          const st = ps.lastState || computeTopBarPaneRubberBand(ps.originPane, ps.dx, ps.dy);
-          animateTopBarViewportBounceBack(st);
+          if (ps.mode === 'horizontal') {
+            el.carouselTrack.classList.remove('is-dragging');
+            setActivePane(activePane);
+          } else {
+            const st = ps.lastState || computeTopBarPaneRubberBand(ps.originPane, ps.dx, ps.dy);
+            animateTopBarViewportBounceBack(st);
+          }
         } else {
           cancelActiveViewportBounceAnim();
         }
@@ -3311,8 +3518,13 @@
           }
           el.meegoShell.classList.remove('is-topbar-dragging');
           if (ps.locked) {
-            const st = ps.lastState || computeTopBarPaneRubberBand(ps.originPane, ps.dx, ps.dy);
-            animateTopBarViewportBounceBack(st);
+            if (ps.mode === 'horizontal') {
+              el.carouselTrack.classList.remove('is-dragging');
+              setActivePane(activePane);
+            } else {
+              const st = ps.lastState || computeTopBarPaneRubberBand(ps.originPane, ps.dx, ps.dy);
+              animateTopBarViewportBounceBack(st);
+            }
           } else {
             cancelActiveViewportBounceAnim();
           }
@@ -3346,11 +3558,15 @@
       if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
       if (!el.appWindowLayer.hidden || !el.pinModal.hidden || !el.wallpaperModal.hidden) return;
 
-      if (e.key === 'ArrowLeft' && activePane > 0) {
-        setActivePane(activePane - 1);
-      } else if (e.key === 'ArrowRight' && activePane < 2) {
-        setActivePane(activePane + 1);
+      if (e.key === 'ArrowLeft') {
+        setActivePane((activePane + 2) % 3);
+      } else if (e.key === 'ArrowRight') {
+        setActivePane((activePane + 1) % 3);
       }
+    });
+
+    window.addEventListener('resize', () => {
+      requestAnimationFrame(syncSwitcherThumbnailScales);
     });
   }
 

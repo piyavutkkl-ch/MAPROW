@@ -258,26 +258,21 @@ select {
 }
 
 .carousel-track {
-  display: flex;
-  width: 300%;
+  position: relative;
+  width: 100%;
   height: 100%;
-  transform: translate3d(-33.3333%, 0, 0);
-  transition: transform 0.44s var(--mg-spring);
-  will-change: transform;
-}
-
-.carousel-track.is-dragging {
-  transition: none;
+  overflow: hidden;
 }
 
 .carousel-pane {
-  width: 33.333333%;
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
-  flex-shrink: 0;
   min-width: 0;
   overflow: hidden;
   opacity: 0.72;
-  transform: scale(0.965);
+  transform: translate3d(100%, 0, 0) scale(0.965);
   transition:
     transform 0.42s var(--mg-spring),
     opacity 0.34s ease;
@@ -286,7 +281,12 @@ select {
 
 .carousel-pane.is-pane-active {
   opacity: 1;
-  transform: scale(1);
+  z-index: 2;
+}
+
+.carousel-pane.is-pane-instant,
+.carousel-track.is-dragging .carousel-pane {
+  transition: none !important;
 }
 
 .pane-scroll {
@@ -945,17 +945,108 @@ select {
 }
 
 .switcher-card-preview {
-  height: 118px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
+  position: relative;
+  aspect-ratio: 16 / 10;
+  min-height: 152px;
+  padding: 0;
+  overflow: hidden;
   background: radial-gradient(circle at 20% 15%, rgba(40, 176, 246, 0.14), transparent 70%), #090c10;
 }
 
 .switcher-grid[data-density="3"] .switcher-card-preview {
-  height: 92px;
-  padding: 9px;
+  aspect-ratio: 16 / 10;
+  min-height: 110px;
+  padding: 0;
+}
+
+.switcher-card-live-stage {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: #0b0e13;
+}
+
+.switcher-card-live-stage .mounted-app-instance {
+  display: flex !important;
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: auto;
+  bottom: auto;
+  width: var(--live-vw, 1024px);
+  height: var(--live-vh, 640px);
+  transform: scale(var(--live-scale, 0.28));
+  transform-origin: top left;
+  pointer-events: none;
+  user-select: none;
+  background: #0b0e13;
+}
+
+.switcher-card-live-stage .iframe-stage iframe {
+  pointer-events: none;
+}
+
+.switcher-card-hit-shield {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  background: linear-gradient(180deg, rgba(6, 8, 11, 0.22) 0%, transparent 32%, transparent 78%, rgba(6, 8, 11, 0.26) 100%);
+}
+
+.switcher-card-live-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(8, 12, 18, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #e2e8f0;
+  pointer-events: none;
+}
+
+.live-pulse-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--mg-success);
+  box-shadow: 0 0 8px rgba(46, 194, 126, 0.85);
+  animation: livePulse 2s ease-in-out infinite;
+}
+
+@keyframes livePulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+}
+
+.switcher-card-fallback {
+  position: absolute;
+  inset: 0;
+  padding: 34px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 6px;
+  pointer-events: none;
+}
+
+.switcher-card-live-stage:not(:empty) + .switcher-card-fallback {
+  display: none;
 }
 
 .switcher-preview-snippet {
@@ -1019,7 +1110,7 @@ select {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  z-index: 3;
+  z-index: 5;
 }
 
 .switcher-close-btn:hover {
