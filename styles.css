@@ -131,15 +131,13 @@ select {
   border-bottom: 1px solid rgba(255, 255, 255, 0.05);
   backdrop-filter: blur(12px);
   touch-action: none;
+  cursor: grab;
   flex-shrink: 0;
 }
 
-.meego-root.has-open-window .status-bar {
-  cursor: grab;
-}
-
 .meego-root.is-pointer-tracking .status-bar,
-.meego-root.is-window-swiping .status-bar {
+.meego-root.is-window-swiping .status-bar,
+.meego-root.is-topbar-dragging .status-bar {
   cursor: grabbing;
 }
 
@@ -153,7 +151,7 @@ select {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid rgba(255, 255, 255, 0.09);
-  cursor: pointer;
+  cursor: grab;
   transition:
     background 0.28s ease,
     border-color 0.28s ease,
@@ -178,7 +176,8 @@ select {
 }
 
 .meego-root.is-pointer-tracking .pane-dots,
-.meego-root.is-window-swiping .pane-dots {
+.meego-root.is-window-swiping .pane-dots,
+.meego-root.is-topbar-dragging .pane-dots {
   background: rgba(0, 149, 223, 0.28);
   border-color: rgba(40, 176, 246, 0.72);
   box-shadow: 0 0 24px rgba(40, 176, 246, 0.45);
@@ -251,6 +250,11 @@ select {
   transform: scale(0.95);
   opacity: 0.45;
   filter: brightness(0.75);
+}
+
+.meego-root.is-topbar-dragging .carousel-viewport {
+  overflow: hidden;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.55);
 }
 
 .carousel-track {

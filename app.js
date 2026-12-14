@@ -1840,6 +1840,123 @@
 
   let activeWindowAnim = null;
   let windowSwipeSession = null;
+  let topBarPaneDragSession = null;
+  let activeViewportBounceAnim = null;
+
+  function cancelActiveViewportBounceAnim() {
+    if (activeViewportBounceAnim) {
+      try {
+        activeViewportBounceAnim.cancel();
+      } catch (_err) {
+        // Ignore cancel errors
+      }
+      activeViewportBounceAnim = null;
+    }
+    el.meegoShell.classList.remove('is-topbar-dragging');
+    el.carouselViewport.style.transition = '';
+    el.carouselViewport.style.transform = '';
+    el.carouselViewport.style.borderRadius = '';
+    el.carouselViewport.style.opacity = '';
+    el.carouselViewport.style.transformOrigin = '';
+  }
+
+  function computeTopBarPaneRubberBand(originPane, dx, dy) {
+    const dist = Math.hypot(dx, dy);
+    const isHome = originPane === 1;
+    const damp = isHome ? 180 : 160;
+    const pull = 1 - 1 / (1 + dist / damp);
+    const scale = isHome ? 1 - 0.085 * pull : 1 - 0.115 * pull;
+    const maxX = isHome ? 26 : 42;
+    const tx = Math.sign(dx) * maxX * (1 - 1 / (1 + Math.abs(dx) / 140));
+    const maxYDown = isHome ? 44 : 54;
+    const maxYUp = isHome ? -14 : -12;
+    const baseDip = isHome ? 14 : 16;
+    const rawTy = (dy >= 0 ? maxYDown : maxYUp) * (1 - 1 / (1 + Math.abs(dy) / 140)) + baseDip * pull;
+    const ty = Math.max(0, rawTy);
+    const borderRadius = (isHome ? 18 : 22) * pull;
+    const opacity = 1 - (isHome ? 0.08 : 0.14) * pull;
+
+    return {
+      pull,
+      scale,
+      tx,
+      ty,
+      borderRadius,
+      opacity
+    };
+  }
+
+  function animateTopBarViewportBounceBack(fromState) {
+    if (activeViewportBounceAnim) {
+      try {
+        activeViewportBounceAnim.cancel();
+      } catch (_err) {
+        // Ignore cancel errors
+      }
+      activeViewportBounceAnim = null;
+    }
+    const vp = el.carouselViewport;
+    const prefersReduced =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    vp.style.transition = 'none';
+    vp.style.transform = '';
+    vp.style.borderRadius = '';
+    vp.style.opacity = '';
+    void vp.offsetWidth;
+
+    if (prefersReduced || typeof vp.animate !== 'function') {
+      vp.style.transition = '';
+      vp.style.transformOrigin = '';
+      el.meegoShell.classList.remove('is-topbar-dragging');
+      return;
+    }
+
+    vp.style.transformOrigin = 'center 28%';
+    const keyframes = [
+      {
+        transform: `translate3d(${fromState.tx.toFixed(1)}px, ${fromState.ty.toFixed(1)}px, 0) scale(${fromState.scale.toFixed(4)})`,
+        borderRadius: `${fromState.borderRadius.toFixed(1)}px`,
+        opacity: fromState.opacity
+      },
+      {
+        transform: 'translate3d(0, -4px, 0) scale(1.012)',
+        borderRadius: '0px',
+        opacity: 1,
+        offset: 0.62
+      },
+      {
+        transform: 'translate3d(0, 0, 0) scale(1)',
+        borderRadius: '0px',
+        opacity: 1
+      }
+    ];
+
+    const anim = vp.animate(keyframes, {
+      duration: 380,
+      easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
+      fill: 'none'
+    });
+    activeViewportBounceAnim = anim;
+
+    const cleanup = () => {
+      if (activeViewportBounceAnim === anim) {
+        activeViewportBounceAnim = null;
+        vp.style.transformOrigin = '';
+        vp.style.transition = '';
+        vp.style.transform = '';
+        vp.style.borderRadius = '';
+        vp.style.opacity = '';
+        el.meegoShell.classList.remove('is-topbar-dragging');
+      }
+    };
+    if (anim.finished && typeof anim.finished.then === 'function') {
+      anim.finished.then(cleanup, cleanup);
+    } else {
+      setTimeout(cleanup, 400);
+    }
+  }
 
   function resetWindowSwipeVisuals() {
     el.appWindowLayer.style.transform = '';
@@ -1869,6 +1986,7 @@
     if (!preserveSwipeVisuals) {
       windowSwipeSession = null;
       resetWindowSwipeVisuals();
+      cancelActiveViewportBounceAnim();
     }
   }
 
@@ -2302,6 +2420,7 @@
     el.windowReloadBtn.hidden = !isWeb;
     el.windowExternalBtn.hidden = !isWeb;
 
+    cancelActiveViewportBounceAnim();
     el.meegoShell.classList.add('has-open-window');
     el.appWindowLayer.hidden = false;
     animateWindowMorphOpen(originRect);
@@ -2834,14 +2953,34 @@
       };
     };
 
-    /* Entire top black bar + 3-dot pill: drag in ANY direction to morph-minimize into Open Apps card */
+    /* Entire top black bar + 3-dot pill: drag open window to minimize OR bounce/pull between panes */
     el.statusBar.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
-      if (el.appWindowLayer.hidden || isWindowMorphing || !currentWindowAppId) return;
+      if (isWindowMorphing) return;
 
-      el.meegoShell.classList.add('is-pointer-tracking');
-      el.appWindowLayer.classList.add('is-pointer-tracking');
-      startWindowDragSession(e, { isTopBar: true, captureTarget: el.statusBar });
+      if (!el.appWindowLayer.hidden && currentWindowAppId) {
+        el.meegoShell.classList.add('is-pointer-tracking');
+        el.appWindowLayer.classList.add('is-pointer-tracking');
+        startWindowDragSession(e, { isTopBar: true, captureTarget: el.statusBar });
+        return;
+      }
+
+      if (el.appWindowLayer.hidden && el.pinModal.hidden && el.wallpaperModal.hidden) {
+        cancelActiveViewportBounceAnim();
+        topBarPaneDragSession = {
+          pointerId: e.pointerId,
+          startX: e.clientX,
+          startY: e.clientY,
+          lastTime: performance.now(),
+          dist: 0,
+          speed: 0,
+          dx: 0,
+          dy: 0,
+          locked: false,
+          originPane: activePane,
+          lastState: null
+        };
+      }
     });
 
     /* Secondary drag zones on the window itself (.app-window-bar, bottom handle, built-in app body) */
@@ -2867,6 +3006,42 @@
     });
 
     window.addEventListener('pointermove', (e) => {
+      if (topBarPaneDragSession && e.pointerId === topBarPaneDragSession.pointerId) {
+        const s = topBarPaneDragSession;
+        const dx = e.clientX - s.startX;
+        const dy = e.clientY - s.startY;
+        const dist = Math.hypot(dx, dy);
+        const now = performance.now();
+        const dt = Math.max(4, now - s.lastTime);
+        const instSpeed = (dist - s.dist) / dt;
+        s.speed = s.speed * 0.6 + instSpeed * 0.4;
+        s.lastTime = now;
+        s.dist = dist;
+        s.dx = dx;
+        s.dy = dy;
+
+        if (!s.locked && dist > 6) {
+          s.locked = true;
+          try {
+            el.statusBar.setPointerCapture(e.pointerId);
+          } catch (_err) {
+            // Ignore environments without pointer capture
+          }
+          el.meegoShell.classList.add('is-topbar-dragging');
+          el.carouselViewport.style.transition = 'none';
+          el.carouselViewport.style.transformOrigin = 'center 28%';
+        }
+
+        if (s.locked) {
+          const st = computeTopBarPaneRubberBand(s.originPane, dx, dy);
+          s.lastState = st;
+          el.carouselViewport.style.transform = `translate3d(${st.tx.toFixed(1)}px, ${st.ty.toFixed(1)}px, 0) scale(${st.scale.toFixed(4)})`;
+          el.carouselViewport.style.borderRadius = `${st.borderRadius.toFixed(1)}px`;
+          el.carouselViewport.style.opacity = st.opacity.toFixed(3);
+        }
+        return;
+      }
+
       const s = windowSwipeSession;
       if (!s || e.pointerId !== s.pointerId) return;
 
@@ -2970,6 +3145,38 @@
     });
 
     const finishSwipe = (e) => {
+      if (topBarPaneDragSession && e.pointerId === topBarPaneDragSession.pointerId) {
+        const s = topBarPaneDragSession;
+        topBarPaneDragSession = null;
+        try {
+          if (typeof el.statusBar.hasPointerCapture !== 'function' || el.statusBar.hasPointerCapture(e.pointerId)) {
+            el.statusBar.releasePointerCapture(e.pointerId);
+          }
+        } catch (_err) {
+          // Ignore if not captured
+        }
+        el.meegoShell.classList.remove('is-topbar-dragging');
+
+        if (!s.locked) return;
+
+        suppressTileClickUntil = Date.now() + 260;
+        suppressTopBarClickUntil = Date.now() + 320;
+        const st = s.lastState || computeTopBarPaneRubberBand(s.originPane, s.dx, s.dy);
+
+        if (s.originPane === 1) {
+          animateTopBarViewportBounceBack(st);
+          return;
+        }
+
+        const shouldReturnHome =
+          e.type !== 'pointercancel' && (s.dist >= 56 || (s.dist >= 28 && s.speed > 0.34));
+        if (shouldReturnHome) {
+          setActivePane(1);
+        }
+        animateTopBarViewportBounceBack(st);
+        return;
+      }
+
       const s = windowSwipeSession;
       if (!s || e.pointerId !== s.pointerId) return;
       clearPointerTracking(s);
@@ -3004,6 +3211,25 @@
     window.addEventListener('pointerup', finishSwipe);
     window.addEventListener('pointercancel', finishSwipe);
     window.addEventListener('blur', () => {
+      if (topBarPaneDragSession) {
+        const ps = topBarPaneDragSession;
+        topBarPaneDragSession = null;
+        try {
+          if (typeof el.statusBar.hasPointerCapture !== 'function' || el.statusBar.hasPointerCapture(ps.pointerId)) {
+            el.statusBar.releasePointerCapture(ps.pointerId);
+          }
+        } catch (_err) {
+          // Ignore if not captured
+        }
+        el.meegoShell.classList.remove('is-topbar-dragging');
+        if (ps.locked) {
+          const st = ps.lastState || computeTopBarPaneRubberBand(ps.originPane, ps.dx, ps.dy);
+          animateTopBarViewportBounceBack(st);
+        } else {
+          cancelActiveViewportBounceAnim();
+        }
+      }
+
       const s = windowSwipeSession;
       if (!s) return;
       windowSwipeSession = null;
@@ -3073,6 +3299,25 @@
 
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        if (topBarPaneDragSession) {
+          const ps = topBarPaneDragSession;
+          topBarPaneDragSession = null;
+          try {
+            if (typeof el.statusBar.hasPointerCapture !== 'function' || el.statusBar.hasPointerCapture(ps.pointerId)) {
+              el.statusBar.releasePointerCapture(ps.pointerId);
+            }
+          } catch (_err) {
+            // Ignore if not captured
+          }
+          el.meegoShell.classList.remove('is-topbar-dragging');
+          if (ps.locked) {
+            const st = ps.lastState || computeTopBarPaneRubberBand(ps.originPane, ps.dx, ps.dy);
+            animateTopBarViewportBounceBack(st);
+          } else {
+            cancelActiveViewportBounceAnim();
+          }
+          return;
+        }
         if (windowSwipeSession) {
           const s = windowSwipeSession;
           windowSwipeSession = null;
