@@ -9,7 +9,7 @@
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230095df'/%3E%3Ctext x='32' y='42' font-family='sans-serif' font-size='28' font-weight='700' text-anchor='middle' fill='%23ffffff'%3EN9%3C/text%3E%3C/svg%3E" />
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 180 180'%3E%3Crect width='180' height='180' rx='44' fill='%230095df'/%3E%3Ctext x='90' y='116' font-family='sans-serif' font-size='76' font-weight='700' text-anchor='middle' fill='%23ffffff'%3EN9%3C/text%3E%3C/svg%3E" />
   <link rel="manifest" href="./manifest.webmanifest" />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
   <!-- Continuous Harmattan Squircle ClipPath (kept visually collapsed without display:none so CSS clip-path works reliably) -->
@@ -31,8 +31,8 @@
         </div>
 
         <!-- Minimalist Centered 3-Dot Harmattan Bar -->
-        <header id="status-bar" class="status-bar">
-          <nav id="pane-dots" class="pane-dots" aria-label="ควบคุมหน้าจอ MeeGo: แตะเพื่อย่อแอป หรือสลับหน้าจอ" title="แตะเพื่อย่อหน้าต่าง / แตะซ้ำเพื่อกลับหน้าหลัก">
+        <header id="status-bar" class="status-bar" title="ลากแถบนี้ไปทางไหนก็ได้เพื่อย่อเป็นการ์ด หรือแตะจุด 3 จุด">
+          <nav id="pane-dots" class="pane-dots" aria-label="ควบคุมหน้าจอ MeeGo: ลากแถบด้านบนไปทางไหนก็ได้เพื่อย่อแอป หรือแตะจุด 3 จุด" title="ลากแถบนี้ไปทางไหนก็ได้เพื่อย่อเป็นการ์ด หรือแตะจุด 3 จุด">
             <button type="button" class="pane-dot-btn" data-pane="0" aria-label="Events (กิจกรรม)" title="Events (กิจกรรม)">
               <span class="dot"></span>
             </button>
@@ -230,11 +230,9 @@
 
           <div id="mounted-apps-host" class="mounted-apps-host"></div>
 
-          <div id="window-edge-swipe-left" class="window-edge-swipe-left" aria-hidden="true" title="ปัดขวาเพื่อย่อเป็นการ์ด (N9 Swipe)"></div>
-
           <div id="window-swipe-handle" class="window-swipe-handle" role="button" tabindex="0" aria-label="ปัดหรือแตะเพื่อพับแอปไปหน้า Open Apps">
             <span class="swipe-pill" aria-hidden="true"></span>
-            <span class="swipe-caption">ปัดขวาจากขอบซ้ายหรือแถบนี้ เพื่อย่อเป็นการ์ด</span>
+            <span class="swipe-caption">ลากแถบ 3 จุดด้านบนไปทางไหนก็ได้ หรือแตะแถบนี้เพื่อย่อเป็นการ์ด</span>
           </div>
         </section>
 
@@ -408,6 +406,6 @@
     </div>
   </div>
 
-  <script src="./app.js?v=5"></script>
+  <script src="./app.js?v=6"></script>
 </body>
 </html>

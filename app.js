@@ -418,7 +418,6 @@
     windowMinimizeBtn: document.getElementById('window-minimize-btn'),
     windowCloseBtn: document.getElementById('window-close-btn'),
     mountedAppsHost: document.getElementById('mounted-apps-host'),
-    windowEdgeSwipeLeft: document.getElementById('window-edge-swipe-left'),
     windowSwipeHandle: document.getElementById('window-swipe-handle'),
     windowDragShield: document.getElementById('window-drag-shield'),
 
@@ -662,6 +661,7 @@
 
   let dragSession = null;
   let suppressTileClickUntil = 0;
+  let suppressTopBarClickUntil = 0;
 
   function initCarouselSwipe() {
     const viewport = el.carouselViewport;
@@ -737,7 +737,7 @@
     viewport.addEventListener('pointercancel', endDrag);
 
     el.paneDots.addEventListener('click', (e) => {
-      if (isWindowMorphing) return;
+      if (isWindowMorphing || Date.now() < suppressTopBarClickUntil) return;
 
       // 1st click while an app window is open: morph-minimize to Open Apps
       if (!el.appWindowLayer.hidden) {
@@ -1873,18 +1873,31 @@
   }
 
   function computeSwipeMorphTransform(session, dx, dy = 0) {
-    const dragDistance = session.dragDistance || 300;
-    const p = Math.max(0, Math.min(1, dx / dragDistance));
+    const isAny = session.locked === 'any';
+    const dist = isAny ? Math.hypot(dx, dy) : Math.max(0, dx);
+    const dragDistance = session.dragDistance || 280;
+    const p = Math.max(0, Math.min(1, dist / dragDistance));
     const width = session.fromRect && session.fromRect.width ? session.fromRect.width : 360;
     const height = session.fromRect && session.fromRect.height ? session.fromRect.height : 560;
-    const p1x = Math.max(Math.min(width * 0.22, 160), session.targetDx * 0.65);
-    const tx = 2 * (1 - p) * p * p1x + p * p * session.targetDx;
-    const easeY = p;
-    const dyDrift = Math.max(-24, Math.min(24, dy * 0.12)) * (1 - p);
     const sx = 1 - p + session.targetSx * p;
     const sy = 1 - p + session.targetSy * p;
     const minTy = -((1 - sy) * height) / 2;
-    const ty = Math.max(minTy, session.targetDy * easeY + dyDrift);
+
+    let tx;
+    let ty;
+    if (isAny) {
+      const followX = Math.max(-160, Math.min(160, dx * 0.55)) * (1 - p);
+      const followY = Math.max(-24, Math.min(110, dy * 0.45)) * (1 - p);
+      tx = session.targetDx * (p * p) + followX;
+      ty = Math.max(minTy, session.targetDy * (p * p) + followY);
+    } else {
+      const p1x = Math.max(Math.min(width * 0.22, 160), session.targetDx * 0.65);
+      tx = 2 * (1 - p) * p * p1x + p * p * session.targetDx;
+      const easeY = p;
+      const dyDrift = Math.max(-24, Math.min(24, dy * 0.12)) * (1 - p);
+      ty = Math.max(minTy, session.targetDy * easeY + dyDrift);
+    }
+
     const radius = Math.min(18, p * 24);
     const opacity = p > 0.72 ? 1 - ((p - 0.72) / 0.28) * 0.16 : 1;
     const vpScale = 0.95 + 0.05 * p;
@@ -2773,13 +2786,17 @@
       }
     });
 
-    const clearPointerTracking = (pointerId) => {
+    const clearPointerTracking = (sessionOrId) => {
       el.meegoShell.classList.remove('is-pointer-tracking');
       el.appWindowLayer.classList.remove('is-pointer-tracking');
-      if (pointerId !== undefined && pointerId !== null) {
+      const captureTarget =
+        sessionOrId && typeof sessionOrId === 'object' ? sessionOrId.captureTarget : el.appWindowLayer;
+      const pointerId =
+        sessionOrId && typeof sessionOrId === 'object' ? sessionOrId.pointerId : sessionOrId;
+      if (captureTarget && pointerId !== undefined && pointerId !== null) {
         try {
-          if (typeof el.appWindowLayer.hasPointerCapture !== 'function' || el.appWindowLayer.hasPointerCapture(pointerId)) {
-            el.appWindowLayer.releasePointerCapture(pointerId);
+          if (typeof captureTarget.hasPointerCapture !== 'function' || captureTarget.hasPointerCapture(pointerId)) {
+            captureTarget.releasePointerCapture(pointerId);
           }
         } catch (_err) {
           // Ignore if not captured
@@ -2787,41 +2804,24 @@
       }
     };
 
-    /* Nokia N9 interactive 1:1 right-swipe morph to Open Apps card */
-    el.appWindowLayer.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 && e.pointerType === 'mouse') return;
-      if (el.appWindowLayer.hidden || isWindowMorphing || !currentWindowAppId) return;
-      if (e.target.closest('.window-ctrl-btn, .iframe-helper-btn, input, textarea, select, a')) return;
-
-      const isEdge = Boolean(e.target.closest('#window-edge-swipe-left'));
-      const isBar = Boolean(e.target.closest('.app-window-bar'));
-      const isHandle = Boolean(e.target.closest('#window-swipe-handle'));
-      const isBuiltinArea = !isEdge && !isBar && !isHandle && Boolean(e.target.closest('.builtin-app'));
-      if (!isEdge && !isBar && !isHandle && !isBuiltinArea) return;
-
-      if (isEdge || isBar || isHandle) {
-        el.meegoShell.classList.add('is-pointer-tracking');
-        el.appWindowLayer.classList.add('is-pointer-tracking');
-        try {
-          el.appWindowLayer.setPointerCapture(e.pointerId);
-        } catch (_err) {
-          // Ignore environments without pointer capture
-        }
-      }
-
+    const startWindowDragSession = (e, options) => {
+      const opts = options || {};
       windowSwipeSession = {
         pointerId: e.pointerId,
+        captureTarget: opts.captureTarget || null,
         startX: e.clientX,
         startY: e.clientY,
         lastX: e.clientX,
+        lastY: e.clientY,
         lastTime: performance.now(),
-        vx: 0,
+        dist: 0,
+        speed: 0,
         dx: 0,
         dy: 0,
         locked: null,
-        isEdge,
-        isBar,
-        isHandle,
+        isTopBar: Boolean(opts.isTopBar),
+        isBar: Boolean(opts.isBar),
+        isHandle: Boolean(opts.isHandle),
         prevPane: activePane,
         fromRect: null,
         targetCard: null,
@@ -2829,9 +2829,41 @@
         targetDy: 0,
         targetSx: 0.45,
         targetSy: 0.32,
-        dragDistance: 300,
+        dragDistance: 280,
         lastState: null
       };
+    };
+
+    /* Entire top black bar + 3-dot pill: drag in ANY direction to morph-minimize into Open Apps card */
+    el.statusBar.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (el.appWindowLayer.hidden || isWindowMorphing || !currentWindowAppId) return;
+
+      el.meegoShell.classList.add('is-pointer-tracking');
+      el.appWindowLayer.classList.add('is-pointer-tracking');
+      startWindowDragSession(e, { isTopBar: true, captureTarget: el.statusBar });
+    });
+
+    /* Secondary drag zones on the window itself (.app-window-bar, bottom handle, built-in app body) */
+    el.appWindowLayer.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 && e.pointerType === 'mouse') return;
+      if (el.appWindowLayer.hidden || isWindowMorphing || !currentWindowAppId) return;
+      if (e.target.closest('.window-ctrl-btn, .iframe-helper-btn, input, textarea, select, a')) return;
+
+      const isBar = Boolean(e.target.closest('.app-window-bar'));
+      const isHandle = Boolean(e.target.closest('#window-swipe-handle'));
+      const isBuiltinArea = !isBar && !isHandle && Boolean(e.target.closest('.builtin-app'));
+      if (!isBar && !isHandle && !isBuiltinArea) return;
+
+      if (isBar || isHandle) {
+        el.meegoShell.classList.add('is-pointer-tracking');
+        el.appWindowLayer.classList.add('is-pointer-tracking');
+      }
+      startWindowDragSession(e, {
+        isBar,
+        isHandle,
+        captureTarget: isBar || isHandle ? el.appWindowLayer : null
+      });
     });
 
     window.addEventListener('pointermove', (e) => {
@@ -2840,23 +2872,43 @@
 
       const dx = e.clientX - s.startX;
       const dy = e.clientY - s.startY;
+      const dist = Math.hypot(dx, dy);
       const now = performance.now();
       const dt = Math.max(4, now - s.lastTime);
-      const instVx = (e.clientX - s.lastX) / dt;
-      s.vx = s.vx * 0.6 + instVx * 0.4;
+      const instSpeed = (dist - s.dist) / dt;
+      s.speed = s.speed * 0.6 + instSpeed * 0.4;
       s.lastX = e.clientX;
+      s.lastY = e.clientY;
       s.lastTime = now;
+      s.dist = dist;
       s.dx = dx;
       s.dy = dy;
 
       if (!s.locked) {
-        const minDx = s.isEdge ? 6 : (s.isBar || s.isHandle) ? 8 : 14;
-        if (dx > minDx && dx > Math.abs(dy) * 1.15) {
+        if (s.isTopBar || s.isBar || s.isHandle) {
+          const minDist = s.isTopBar ? 6 : 8;
+          if (dist > minDist) {
+            s.locked = 'any';
+          }
+        } else if (dx > 14 && dx > Math.abs(dy) * 1.15) {
           s.locked = 'right';
-          try {
-            el.appWindowLayer.setPointerCapture(e.pointerId);
-          } catch (_err) {
-            // Ignore environments without pointer capture
+        } else if (Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
+          windowSwipeSession = null;
+          clearPointerTracking(s);
+          return;
+        } else if (dx < -14) {
+          windowSwipeSession = null;
+          clearPointerTracking(s);
+          return;
+        }
+
+        if (s.locked) {
+          if (s.captureTarget) {
+            try {
+              s.captureTarget.setPointerCapture(e.pointerId);
+            } catch (_err) {
+              // Ignore environments without pointer capture
+            }
           }
           el.meegoShell.classList.add('is-window-swiping');
           el.appWindowLayer.classList.add('is-window-swiping');
@@ -2893,25 +2945,20 @@
             s.targetSx = 0.45;
             s.targetSy = 0.32;
           }
-          s.dragDistance = Math.max(220, Math.min(440, winW * 0.72));
+          s.dragDistance =
+            s.locked === 'any'
+              ? Math.max(200, Math.min(360, Math.min(winW * 0.55, winH * 0.55)))
+              : Math.max(220, Math.min(440, winW * 0.72));
 
           if (targetCard) {
             targetCard.classList.add('is-morph-target-hidden');
             s.targetCard = targetCard;
           }
-        } else if (!s.isHandle && Math.abs(dy) > 14 && Math.abs(dy) > Math.abs(dx)) {
-          windowSwipeSession = null;
-          clearPointerTracking(e.pointerId);
-          return;
-        } else if (dx < -14 && !s.isHandle) {
-          windowSwipeSession = null;
-          clearPointerTracking(e.pointerId);
-          return;
         }
       }
 
-      if (s.locked === 'right') {
-        const st = computeSwipeMorphTransform(s, Math.max(0, dx), dy);
+      if (s.locked) {
+        const st = computeSwipeMorphTransform(s, dx, dy);
         s.lastState = st;
         el.appWindowLayer.style.transform = `translate3d(${st.tx.toFixed(1)}px, ${st.ty.toFixed(1)}px, 0) scale(${st.sx.toFixed(4)}, ${st.sy.toFixed(4)})`;
         el.appWindowLayer.style.borderRadius = `${st.radius.toFixed(1)}px`;
@@ -2925,14 +2972,15 @@
     const finishSwipe = (e) => {
       const s = windowSwipeSession;
       if (!s || e.pointerId !== s.pointerId) return;
-      clearPointerTracking(e.pointerId);
+      clearPointerTracking(s);
       windowSwipeSession = null;
 
-      if (s.locked === 'right') {
+      if (s.locked) {
         suppressTileClickUntil = Date.now() + 260;
+        suppressTopBarClickUntil = Date.now() + 320;
         const isCancelled = e.type === 'pointercancel';
-        const st = s.lastState || computeSwipeMorphTransform(s, Math.max(0, s.dx), s.dy);
-        const shouldMinimize = !isCancelled && (st.progress >= 0.26 || (s.dx > 36 && s.vx > 0.42));
+        const st = s.lastState || computeSwipeMorphTransform(s, s.dx, s.dy);
+        const shouldMinimize = !isCancelled && (st.progress >= 0.24 || (s.dist > 34 && s.speed > 0.38));
 
         if (shouldMinimize) {
           currentWindowAppId = null;
@@ -2959,9 +3007,9 @@
       const s = windowSwipeSession;
       if (!s) return;
       windowSwipeSession = null;
-      clearPointerTracking(s.pointerId);
-      if (s.locked === 'right') {
-        const st = s.lastState || computeSwipeMorphTransform(s, Math.max(0, s.dx), s.dy);
+      clearPointerTracking(s);
+      if (s.locked) {
+        const st = s.lastState || computeSwipeMorphTransform(s, s.dx, s.dy);
         animateWindowSnapBack(st, s);
       } else {
         resetWindowSwipeVisuals();
@@ -3028,8 +3076,8 @@
         if (windowSwipeSession) {
           const s = windowSwipeSession;
           windowSwipeSession = null;
-          if (s.locked === 'right') {
-            const st = s.lastState || computeSwipeMorphTransform(s, Math.max(0, s.dx), s.dy);
+          if (s.locked) {
+            const st = s.lastState || computeSwipeMorphTransform(s, s.dx, s.dy);
             animateWindowSnapBack(st, s);
             return;
           }
